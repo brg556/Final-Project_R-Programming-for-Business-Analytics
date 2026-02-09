@@ -1,0 +1,2281 @@
+---
+title: "Data-Driven Insights into French Hotel Bookings (January 2016 - August 2017)"
+
+subtitle: "Advanced R Programming - Final Project"
+
+author: "BERGER Elise"
+
+date: today
+
+format:
+
+  html:
+
+    toc: true
+
+    toc-depth: 3
+
+    toc-location: left
+
+    code-fold: false
+
+    code-tools: true
+
+    theme: cosmo
+
+    embed-resources: true
+
+    number-sections: true
+
+  pdf:
+
+    toc: true
+
+    number-sections: true
+
+    colorlinks: true
+
+  revealjs:
+
+    theme: moon
+
+    slide-number: true
+
+    embed-resources: true
+
+    smaller: true
+
+    scrollable: true
+
+execute:
+
+  echo: true
+
+  warning: true
+
+  error: true
+---
+
+# Introduction
+
+## Context Analysis
+
+The French hospitality industry faced unprecedented challenges following the 2015-2016 security crisis. The Paris attacks (November 2015) and Nice incident (July 2016) triggered a sharp decline in tourism, forcing hotels to adapt their revenue management strategies amid volatile demand. While France retained its position as the world's leading tourist destination—welcoming 82.6 million foreign tourists in 2016 and rebounding to 87 million in 2017 (French Directorate-General for Enterprise, DGE)—this macro recovery masked significant shifts in booking behavior patterns.
+
+For hotels, this recovery period revealed **critical operational challenges**. Seasonal demand became less predictable, and cancellation rates increased as travelers adopted more flexible booking strategies. Concerning the **revenue management**, the practice of optimizing pricing, inventory allocation, and overbooking policies, emerged as a decisive competitive advantage. Hotels that successfully forecasted demand fluctuations and mitigated cancellation risk maintained higher occupancy rates compared to competitors relying on traditional static approaches. This project analyzes **French domestic traveler behavior** during this recovery period (January 2016 - August 2017) to identify actionable patterns in booking seasonality and cancellation predictors.
+
+## Research Questions
+This analysis addresses two key business questions :
+
+1. **What was the monthly trend in bookings for French customers in 2016 and how did these patterns evolve through August 2017 ? Does this trend differ depending on the type of hotel (City vs. Resort) ?**
+
+2. **Is a longer booking lead time a reliable predictor of cancellations among French customers ?**
+
+::: {.callout-note}
+## Data Overview
+- **Source** : Kaggle - Hotel Booking Demand
+- **URL** : (https://www.kaggle.com/datasets/jessemostipak/hotel-booking-demand)
+- **Original Dataset** : 119,391 observations across 32 variables (All bookings from July 2015 through August 2017)
+- **Filtered Sample** : 9,067 observations across 32 variables (French customer bookings from January 2016 through August 2017)
+::: 
+The dataset contains detailed records of bookings for two types of hotels over a period of 26 months. For this analysis, we filtered exclusively for French customers (`country == ‘FRA’`) and excluded partial data from 2015 (July-December only) in order to ensure complete coverage of the seasonal cycle. The filtered sample retains 9,067 observations while focusing on a homogeneous market segment.
+
+**Key Variables**
+
+- `Hotel`: gives the hotel type (City Hotel or Resort Hotel) -> categorical variable 
+
+- `arrival_date_year`: gives the year of the date of reservation arrival -> numeric variable
+
+- `arrival_date_month`: gives the month of the date of reservation arrival -> categorical variable
+
+- `arrival_date_number`: gives the day of the date of reservation arrival -> numeric variable
+
+- `lead_time` : number of days between booking date and arrival date -> numeric variable
+
+- `is_canceled`: binary indicator specifying whether the booking has been canceled or not -> first as a character variable
+
+- `distribution_channel`: this variable specifying how the booking was made -> first as a character variable
+
+**Analytical Focus**
+This study focuses on January 2016 through August 2017 (20 months total). The year 2016 provides a complete 12 month baseline to establish typical seasonal booking patterns across all quarters. For year-over-year growth analysis, we compare identical 8 month periods (January-August 2016 vs. January-August 2017) to ensure statistical validity and avoid bias from incomplete 2017 data. Partial 2015 data (July-December only) is excluded to maintain seasonal cycle completeness.
+
+## Roadmap
+This analysis was carried out by following the six essential steps of data analysis:
+
+1.   **Introduction** : contextualization of the hospitality market recovery period, definition of research questions, and dataset presentation
+
+2.   **Data exploration** : descriptive statistics, distribution analysis, and initial hypothesis formulation through exploratory visualizations compiling a summary of statistics.
+
+3.   **Data cleaning** : standardisation and verification of the consistency of variables and data, including missing value treatment, outlier detection, and creation of derived variables
+
+4.   **Data analysis & Visualization** : statistical tests are performed and correlations between variables are identified. These results are represented graphically, ensuring that the optimal visualisation format is chosen for each hypothesis. Relevant analytical methods are used to answer the research questions.
+
+5.   **Conclusion** : synthesis of findings and strategic recommendations for revenue management optimization, and limitations acknowledgment. It also involves answering the research question.
+
+```{r}
+library(tidyverse)  # Data Manipulation (dplyr) ahd graphics (ggplot2)
+library(lubridate)  # Specific management of time columns
+library(readxl)     # Importing additional data if necessary
+library(DT)         # Creating interactive data tables
+library(plotly)     # Conversion of graphs into interactive format
+library(patchwork)  # Assembly of visualisations for the final dashboard
+library(gt)         # Creation of professional summary tables
+library(skimr)      # Creation of a statistical view of the entire data set
+```
+
+# Data Import & Exploration
+## Original Dataset Import & Exploration
+The dataset is imported using the read_csv2() function, as the source file utilizes a semicolon (;) delimiter.
+```{r}
+url <- "https://raw.githubusercontent.com/brg556/Final-Project_R-Programming-for-Business-Analytics/refs/heads/main/hotel_bookings.csv"
+
+hotel_bookings <- readr::read_csv2(
+  url,
+  na = c("", "NA", "NULL", 'Undefined')) #Specify to consider "", "NA", "NULL" and 'Undefined' as missing values
+glimpse(hotel_bookings)
+```
+
+The analysis leverages the Hotel Booking Demand dataset from Kaggle, comprising 119,390 booking records across two hotel types(City and Resort) from 2015 to 2017. This comprehensive dataset captures critical booking attributes including lead time, cancellation status, and customer demographics.
+
+```{r}
+nrow(hotel_bookings)
+ncol(hotel_bookings)
+head(hotel_bookings)
+```
+
+::: {.callout-note}
+## Analytical Filtering
+To ensure relevance and computational efficiency, we filter exclusively for French customers (country == "FRA") between January 2016 and August 2017, yielding 9,067 observations, allowing us to focus on a key European market. All main indicators are summarized in the @tbl-metrics-summary.
+:::
+
+```{r}
+# Create new dataset with filtered data
+hotel_bookings_filtered <- hotel_bookings |>
+  filter(country == 'FRA' &
+  ((arrival_date_year == 2016) |
+    (arrival_date_year == 2017 & arrival_date_month %in% month.name[1:8])))
+
+# Verify temporal coverage
+cat("\nFiltered dataset temporal range:\n")
+cat("- Earliest arrival :", as.character(min(make_date(
+  year = hotel_bookings_filtered$arrival_date_year,
+  month = match(hotel_bookings_filtered$arrival_date_month, month.name),
+  day = hotel_bookings_filtered$arrival_date_day_of_month
+))), "\n")
+cat("- Latest arrival :", as.character(max(make_date(
+  year = hotel_bookings_filtered$arrival_date_year,
+  month = match(hotel_bookings_filtered$arrival_date_month, month.name),
+  day = hotel_bookings_filtered$arrival_date_day_of_month
+))))
+# The new dataset covers the period from January 2016 to August 2017.
+```
+
+Now, we can observed that this dataset contains 9,067 rows and 32 variables.
+All the data are concerning French tourism and they give us more informations about the behavior and travel habits of tourism in France (from January 2016 through August 2017).
+
+```{r}
+nrow(hotel_bookings_filtered)
+ncol(hotel_bookings_filtered)
+head(hotel_bookings_filtered)
+```
+
+```{r}
+#| label: tbl-metrics-summary
+
+
+# Comparative summary
+# This provides a holistic view of data quality, distributions, and missing values
+hotel_bookings_filtered |>
+  summarise(
+    total_bookings = n(),
+    cancellation_rate = mean(is_canceled) * 100,
+    avg_lead_time = mean(lead_time, na.rm = TRUE),
+    median_lead_time = median(lead_time, na.rm = TRUE),
+    max_lead_time = max(lead_time, na.rm = TRUE),
+    pct_city_hotel = mean(hotel == "City Hotel") * 100,
+    pct_resort_hotel = mean(hotel == "Resort Hotel") * 100
+  ) |>
+  knitr::kable(
+    col.names = c("Total Bookings", "Cancellation Rate (%)", 
+                  "Avg Lead Time (days)", "Median Lead Time (days)", 
+                  "Max Lead Time (days)", "City Hotel (%)", "Resort Hotel (%)"),
+    digits = 1,
+    caption = "Key Metrics Summary for French Bookings (Jan 2016 - Aug 2017)"
+  )
+
+# Create a comprehensive statistical overview of the dataset
+skimr::skim(hotel_bookings_filtered)
+```
+
+::: {.callout-note}
+## Key Observations from Data Exploration
+-**Dataset Structure** : the filtered dataset comprises 9,067 observations across 32 variables (20 numerical, 12 character), ensuring analytical reliability.
+
+-**Dataset Missing Values** : this dataset contains a total of 9,499 missing values (461 in the `agent` variable : 8,948 in the `company` variable and 90 in the 'meal' variable).
+
+-**Cancellation Behavior** : French bookings exhibit a relatively low cancellation rate of 20.9%, suggesting stable customer commitment during this period.
+
+-**Lead Time Repartition** : This dataset shows a median of 61 days (meaning that half of French customers book within two months), while the average is 84 days. This difference can be explained by extremely early bookings. The median better reflects the typical booking behaviour of French people, while the average is inflated by outliers (particularly due to a minority of people who plan their trips very early).
+
+-**Hotel Type Distribution** : the sample is dominated by city hotel bookings (85.8%) compared to resort hotels (14.2%). This reflects the dominance of urban tourism in France.
+:::
+
+```{r}
+# Distribution of bookings by hotel type
+hotel_bookings_filtered |>
+  count(hotel, name = 'number_of_bookings') |>
+  mutate(percentage = (number_of_bookings / sum(number_of_bookings)) * 100)
+```
+
+This analysis confirms a marked imbalance in the distribution of accommodation types : city hotels account for 85.8% of the dataset (7,782 bookings) compared to only 14.2% for resort hotels (1,285 bookings).
+
+# Data Cleaning
+
+::: {.callout-warning}
+## Data Quality Issue : Hidden Missing Values
+During initial exploration, we identified that missing values in the original CSV were encoded as the string "NULL" or "Undefined" rather than standard NA markers. To ensure proper detection and handling of missing data, we specified `na = c("", "NA", "NULL", 'Undefined)` in the `read_csv2()` function. Without correcting this during import, these would have been treated as valid text data, leading to incorrect analyses. This highlights the importance of thorough data exploration and proper import configuration.
+:::
+
+This adjustment revealed the actual extent of missing data :
+```{r}
+# Check for missing values
+missing_summary <- hotel_bookings_filtered |>
+  summarise(across(everything(), ~sum(is.na(.)))) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "missing_count") |>
+  filter(missing_count > 0) |>
+  mutate(missing_pct = round(missing_count / nrow(hotel_bookings_filtered) * 100, 1)) |>
+  arrange(desc(missing_count))
+
+missing_summary |>
+  knitr::kable(
+    col.names = c("Variable", "Missing Count", "Missing %"),
+    caption = "Missing Values Summary"
+  )
+
+# Confirm there are 9,499 missing values missing values in this dataset (‘company’ variable = 8,948 + ‘agent’ variable = 461 & 'meal' variable = 90)
+```
+
+## Remove irrelevant or not useful variables 
+In order to focus the analysis on cancellation factors and seasonality, I reduced the dimensionality of the dataset. The following variables were discarded for specific reasons :
+
+-**Redundancy and Constants** : The `country` variable is now obsolete since the dataset is filtered for France. Similarly, `reservation_status` duplicates `is_canceled`.
+
+-**Lack of Significance** : The `days_in_waiting_list` column has been removed because it has almost zero variance (95% of the data is 0).
+
+-**Scope of Research** : Information related to room type (`reserved_room_time`/`assigned_room_type`), logistical requirements (`required_car_parking_spaces`) or special requests (`total_of_special_requests`) was considered irrelevant to our research questions focused on lead time and temporal trends.
+
+-**Technical Cleaning** : The `agent` and `company` identifiers, as well as the technical update dates (`reservation_status_date`), do not provide any useful information for understanding booking behaviour.
+
+```{r}
+# Check the relevance of 'is_repeated_guest' variable
+hotel_bookings_filtered |>
+  count(is_repeated_guest) |>
+  mutate(percentage = n / sum(n) * 100)
+# 'is_repeated_guest' variable need to be removed 
+```
+
+The `is_repeated_guest` variable is excluded due to its extremely low variance.
+
+Only 0.76% of guests are returning customers, meaning the column provides insufficient information to be a meaningful predictor in our analysis.
+
+```{r}
+# Remove columns that are irrelevant or not useful for this analysis 
+hotel_bookings_cleaned <- hotel_bookings_filtered |>
+  select(
+    -country,                                 # constant variable (data already filtered for France)
+    -company,                                 # variable without analytical value (too many missing values )
+    -agent,                                   # technical identifier with no analytical value 
+    -reservation_status,                      # redondant variable with 'is_canceled'
+    -reservation_status_date,                 # techical date unrelated to customer seasonnality
+    -reserved_room_type,                      # variable not used within the scope of our research
+    -assigned_room_type,                      # type of room is not relevant for the analytical study
+    -days_in_waiting_list,                    # 95% of values are equal to 0 (this variable is not relevant)
+    -is_repeated_guest,                       # 99.2% of values are equal to 0 (this variable is not relevant)
+    -previous_cancellations,                  # customer history is not useful in the context of this analysis
+    -previous_bookings_not_canceled,          # same that for 'previous_cancellations'
+    -required_car_parking_spaces,             # unrelated to lead time or customer seasonnality
+    -total_of_special_requests                # irrelevant behavioural details
+    )
+# Verify that all variables have been removed -> SUCCESSFULL
+glimpse(hotel_bookings_cleaned)
+
+skimr::skim(hotel_bookings_cleaned)
+```
+
+After removing variables that are not relevant to answering our research questions, we are left with 19 variables, including :
+
+- 7 character variables
+
+- 12 numerical variables
+
+## Check data types
+We now need to convert certain text variables into factors. Unlike raw text strings, factors use fixed categories, which ensures data integrity and is essential for accurate statistical modelling.
+
+In addition, the variable `is_canceled` has been converted to a logical format (TRUE/FALSE) to better reflect its binary nature.
+
+Finally, all missing values in the `children` variable have been replaced with 0. Given that the average of the `children` column is 0.127 (cf. The Comparative Summary), we can safely assume that an empty entry indicates that there were no children. This adjustment allows us to perform correct calculations without being skewed by missing data.
+```{r}
+# Fix data types
+hotel_bookings_cleaned <- hotel_bookings_cleaned |>
+  mutate(
+    # Convert 'is_canceled' and 'booking_changes' to logical (1 = TRUE and 0 = FALSE)
+    is_canceled = as.logical(is_canceled),
+    booking_changes = as.logical(booking_changes),
+    
+    # Convert categorical variables to factors
+    hotel = as.factor(hotel),
+    meal = as.factor(meal),
+    market_segment = as.factor(market_segment),
+    distribution_channel = as.factor(distribution_channel),
+    deposit_type = as.factor(deposit_type),
+    customer_type = as.factor(customer_type),
+    
+    # Be sure 'children' is numeric by replacing NA with 0 (children mean = 0.127 -> we can assume that NA = 0)
+    children = replace_na(children, 0),
+  )
+
+glimpse(hotel_bookings_cleaned)
+```
+
+## Rename columns
+Overall, there is no need to rename most columns as they are already clear and descriptive (using lower case and underscores).
+
+The only exception is the `adr` column, which has been renamed to `average_daily_rate`. This change makes the data more accessible, as the acronym 'adr' is not immediately meaningful to everyone."
+```{r}
+hotel_bookings_cleaned <- hotel_bookings_cleaned |>
+  mutate(
+    average_daily_rate = adr,
+    average_daily_rate = as.numeric(average_daily_rate)) |>
+  select(-adr) |>
+  relocate(average_daily_rate, .after = customer_type)
+
+glimpse(hotel_bookings_cleaned)
+```
+
+## Identify and treat outliers
+In the context of hotel bookings, the following records are considered outliers:
+
+- **Zero guests** : Bookings with no adults, children, or babies (as a room cannot logically be occupied by no one)
+
+- **Zero nights** : Bookings with a stay duration of zero nights
+
+- **Zero avairage daily rate** : Instances where the average daily rate is 0. While potentially linked to promotions, an ADR of 0€ is statistically anomalous for standard commercial operations.
+```{r}
+# Identify anomalies
+anomalies_summary <- hotel_bookings_cleaned |>
+  summarise(
+    zero_guests = sum(adults + children + babies == 0),
+    zero_nights = sum(stays_in_week_nights + stays_in_weekend_nights == 0),
+    zero_average_daily_rate = sum(average_daily_rate == 0, na.rm = TRUE)
+  )
+anomalies_summary
+
+# Create a new variable to highlight that when 'average_daily_rate' == 0, it is a promotional stay
+hotel_bookings_cleaned <- hotel_bookings_cleaned |>
+  mutate(
+    is_promotional_stay = if_else(
+      average_daily_rate == 0, 
+      TRUE,
+      FALSE)
+  )
+
+# Verify the tagging
+hotel_bookings_cleaned |>
+  summarise(
+    total_bookings = n(),
+    promotional_stays = sum(is_promotional_stay),
+    promotional_pct = round(mean(is_promotional_stay) * 100, 2),
+    .by = hotel
+  ) |>
+  knitr::kable(
+    col.names = c("Hotel Type", "Total Bookings", "Promotional Stays", "% Promotional"),
+    caption = "Promotional Stay Distribution by Hotel Type"
+  )
+# Tagging Successfull -> we have 40 promotional stays, which corresponds to the number of "zero_average_daily_rate"
+
+# Remove logically impossible records
+hotel_bookings_cleaned <- hotel_bookings_cleaned |>
+  filter(
+    # At least one guest
+    (adults + children + babies) > 0,
+    # At least one night stay
+    (stays_in_weekend_nights + stays_in_week_nights) > 0
+  )
+glimpse(hotel_bookings_cleaned)
+```
+
+Following this summary, we identified 8 instances where no guests were recorded and 12 bookings for zero nights. As these cases are logically impossible, they were removed during the filtering process to ensure the dataset's reliability 
+
+Regarding the `average_daily_rate`, we identified 40 records with a value of 0 (~ 0.44%). Unlike bookings with zero guests or zero nights, an average_daily_rate of 0 can represent legitimate business cases such as promotional offers, complimentary stays, or staff bookings. To maintain the integrity of our pricing analysis while acknowledging these exceptions, these records are kept in the dataset but flagged as 'promotional stays' for future reference.
+
+## Create new derived variables
+To make the dataset easier to handle, we are merging the three arrival date variables into a single Date column : `arival_date`.
+```{r}
+# Create a unified arrival_date column
+# Take the year, month (by converting it from ‘January’ to ‘1’) and day columns to create a new 'arrival_date' column (format : 'YYYY-MM-DD')
+hotel_bookings_cleaned <- hotel_bookings_cleaned |>
+  mutate(
+    arrival_date = make_date(
+      year = arrival_date_year,
+      month = match(arrival_date_month, month.name), 
+      day = arrival_date_day_of_month)
+  )|>
+  select(-arrival_date_day_of_month) |>  # Do not delete 'arrival_date_month' & 'arrival_date_year' now because we need these variables in the next step
+  relocate(arrival_date, .after = hotel) # Replace the previous 3 variables with 'arrival_date' and then place it after the 'hotel' variable
+
+head(hotel_bookings_cleaned)
+# The new column 'arrival_date' is now of type Date and it was successfully created.
+```
+
+```{r}
+# Create derived variables for analysis
+hotel_bookings_cleaned <- hotel_bookings_cleaned |>
+  mutate(
+    total_nights = stays_in_weekend_nights + stays_in_week_nights,          # Total nights stayed in hotel
+    total_guests = adults + children + babies,                              # Total guests in a room
+    lead_time_category = case_when(
+      lead_time == 0 ~ "Same day",
+      lead_time >= 1 & lead_time <= 7 ~ "1 week or less",
+      lead_time >= 8 & lead_time <= 30 ~ "1-4 weeks",
+      lead_time >= 31 & lead_time <= 90 ~ "1-3 months",
+      lead_time >= 91 & lead_time <= 180 ~ "3-6 months",
+      lead_time > 180 ~ ">6 months",
+      TRUE ~ NA_character_  # Catch-all explicite pour debug
+    ),
+    lead_time_category = factor(                                            # Asign 'lead_time_category' as a factor variable
+      lead_time_category,
+      levels = c("Same day", "1 week or less", "1-4 weeks", "1-3 months", "3-6 months", ">6 months"),
+      ordered = TRUE
+    ),
+    # Month as ordered factor for seasonality analysis
+    arrival_month_name = factor(arrival_date_month, levels = month.name, ordered = TRUE),         
+    arrival_quarter = case_when(                                            # Create quarter categories for seasonal grouping
+      arrival_date_month %in% c("January", "February", "March") ~ "Q1",
+      arrival_date_month %in% c("April", "May", "June") ~ "Q2",
+      arrival_date_month %in% c("July", "August", "September") ~ "Q3",
+      TRUE ~ "Q4"
+    ) |>
+      factor(levels = c("Q1", "Q2", "Q3", "Q4"), ordered = TRUE),
+    total_revenue = average_daily_rate * total_nights                      # Calcul the total amount spent for each hotel booking
+  ) |>
+    select(-arrival_date_month,-arrival_date_year)                         # Remove 'arrival_date_month' and 'arrival_date_year' variables -> 'arrival_quarter' was created
+skimr::skim(hotel_bookings_cleaned)                                        # Create a comprehensive statistical overview of the dataset
+```
+
+After creating new derived variables, the cleaned dataset comprises 9,047 observations across 24 variables :
+
+- **11 numerical** (lead_time, arrival_date_week_number, stays metrics, guest counts, booking changes, average_daily_rate, total metrics)
+
+- **9 factors** (hotel, meal, market_segment, customer_type, distribution_channel, deposit_type, lead_time_category, arrival_quarter, arrival_month_name)
+
+- **3 logical** (is_canceled, booking_changes, is_promotional_stay)
+
+- **1 date** (arrival_date)
+
+This streamlined structure retains all variables essential for answering our research questions.
+
+## Data Dictionary table
+Now, we need to create comprehensive data dictionary documenting all variables, their types, and transformations applied during the cleaning process.
+```{r}
+#| label: tbl-dictionary
+
+# Create the Data Dictionary Table
+hotel_bookings_dictionary <- tibble(
+  column_name = c('hotel', 'arrival_date', 'is_canceled', 'lead_time', 'arrival_date_week_number', 'stays_in_weekend_nights', 'stays_in_week_nights', 'adults', 'children', 'babies', 'meal', 'market_segment', 'distribution_channel', 'booking_changes', 'deposit_type', 'customer_type', 'average_daily_rate', 'total_nights', 'total_guests', 'lead_time_category', 'arrival_month_name', 'arrival_quarter', 'total_revenue'),
+  data_type = c('Factor', 'Date', 'Logical', 'Double', 'Double', 'Double', 'Double', 'Double', 'Double', 'Double', 'Factor', 'Factor', 'Factor', 'Double', 'Factor', 'Factor', 'Double', 'Double', 'Double', 'Ordered Factor', 'Character', 'Ordered Factor', 'Double'),
+  description = c(
+    'Type of hotel: City Hotel or Resort Hotel',
+    'Complete arrival date in YYYY-MM-DD format',
+    'Booking cancellation status (TRUE = canceled, FALSE = confirmed)',
+    'Number of days between booking date and arrival date',
+    'The sequential number of the week within the year in which the guests arrived (1–53)',
+    'Number of weekend nights (Friday-Saturday) booked',
+    'Number of weeknights (Sunday-Thursday) booked',
+    'Number of adults',
+    'Number of children (ages 2-18)',
+    'Number of babies (under 2 years)',
+    'Meal plan type: BB (Bed & Breakfast), HB (Half Board), FB (Full Board), SC (Self Catering), Undefined',
+    'Market segment designation used to identify the source of the booking',
+    'Booking distribution channel: Direct, Corporate, TA/TO (Travel Agents/Tour Operators), GDS',
+    'The total number of changes made to the booking from the moment it was entered in the system until check-in or cancellation',
+    'Deposit type: No Deposit, Non Refund, Refundable',
+    'Type of customer: Transient, Contract, Transient-Party, Group',
+    'Average Daily Rate in euros',
+    'Total nights stayed (weekend + weeknights)',
+    'Total number of guests (adults + children + babies)',
+    'Lead time grouped into 6 ordered categories: Same day, 1 week or less, 1-4 weeks, 1-3 months, 3-6 months, More than 6 months',
+    'The full name of the month of arrival',
+    'The specific quarter of the year (Q1 to Q4) in which the arrival occurred',
+    'Estimated total revenue'),
+    missing_values = c('0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '90 (0,99%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)', '0 (0%)'),
+    cleaning_applied = c(
+      'Converted to a categorical factor for better performance',
+      'Created by merging three separate columns (year, month, day)',
+      'Converted from integer (0/1) to logical (TRUE/FALSE) for clarity',
+      'Kept as integer',
+      'Verified as integer and no missing values found',
+      'Filtered out bookings where total stay (weekend + week) was 0', #ATTENTION
+      'Filtered out bookings where total stay (weekend + week) was 0', #ATTENTION
+      'Filtered to ensure at least one guest is present in the booking',
+      'Replaced NA values with 0 (assuming no children) and converted to numeric',
+      'Verified as numeric and kept for total guest calculation',
+      'Converted to factor',
+      'Converted to factor and filtered for consistency',
+      'Converted to factor and handled "Undefined" values',
+      'Kept as integer to track modifications',
+      'Converted to factor (No Deposit, Non Refund, Refundable)',
+      'Converted to factor for segmentation',
+      'Renamed from "adr"',
+      'Derived variable : sum of weekend and week nights',
+      'Derived variable : sum of adults, children, and babies',
+      'Derived variable : created using case_when and converted to ordered factor',
+      'Derived variable : extracted from date and converted to ordered factor',
+      'Derived variable : grouped months into Q1-Q4 as an ordered factor',
+      'Derived variable : Calculated as average_daily_rate * total_nights')
+)
+
+# Display the Data Dictionnary Table
+hotel_bookings_dictionary |>
+  gt() |>
+  tab_header(
+    title = "Hotel Booking Dictionary",
+    subtitle = "Complete variable documentation after cleaning"
+  ) |>
+  cols_label(
+    column_name = "Column Name",
+    data_type = "Data Type",
+    description = "Description",
+    missing_values = "Missing Values",
+    cleaning_applied = "Cleaning Applied"
+  ) |>
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_column_labels()
+  )
+```
+
+This comprehensive dictionary documents all 23 variables in the cleaned dataset, including 8 derived features specifically created to support our research questions. With zero missing values in core analytical variables and detailed transformation records, this reference ensures methodological transparency and enables accurate interpretation of subsequent analyses.
+
+## Cleaning Summary 
+The cleaning process successfully preserved 99.78% of observations (as detailed in the @tbl-cleaning-summary) while strategically reducing variables by 28,1%, demonstrating a balanced approach between data integrity and analytical focus optimized for our research questions.
+```{r}
+#| label: tbl-cleaning-summary
+
+# Create a comprehensive Data Cleaning Summary"
+
+# Fistly, calculate precise metrics
+# About observations:
+n_obs_initial <- nrow(hotel_bookings_filtered)                       # Total number of observations in the filtered dataset (before cleaning) -> 9,047 observations
+n_obs_final <- nrow(hotel_bookings_cleaned)                          # Total number of observations after cleaning the dataset <- 9,047 observations
+n_obs_removed_guests <- 8                                            # Based on dataset analysis
+n_obs_removed_nights <- 12                                           # Based on dataset analysis
+n_obs_total_removed <- n_obs_removed_guests + n_obs_removed_nights   # Total number of deleted observsations
+
+retention_rate <- round((n_obs_final / n_obs_initial) * 100, 2)      # Percentage of data retained
+
+ #About variables:
+n_vars_initial <- 32
+n_vars_removed <- 14                                                 # All variables that were deleted in the previous steps
+n_vars_created <- 8                                                  # All variables that were created (derived variables)
+n_vars_final <- ncol(hotel_bookings_cleaned)                         # Final number of variables
+
+var_reduction_pct <- round(((n_vars_initial - n_vars_final) / n_vars_initial) * 100, 1)
+# Following the data cleaning stage, 9 variables were removed (resulting in a decrease of 28.1%)
+
+# Secondly, create comprehensive cleaning summary
+cleaning_summary <- tibble(
+  Metric = c(
+    # About observations :
+    "**OBSERVATIONS**",
+    "Original observations (France Jan 2016 - Aug 2017)",
+    "Removed : zero guests (logically impossible)",
+    "Removed : zero nights (logically impossible)",
+    "Total observations removed",
+    "",
+    "**Final observations**",
+    "**Observation retention rate**",
+    "----------------------------------------------------------",
+    # About variables : 
+    "**VARIABLES**",
+    "Original variables",
+    "Removed (redundant/low-quality)",
+    "Created (derived variables)",
+    "",
+    "**Final variables**",
+    "**Net reduction**"
+  ),
+  Value = c(
+    # About observations :
+    "",
+    format(n_obs_initial, big.mark = ","),
+    paste0(n_obs_removed_guests, " (", round((n_obs_removed_guests/n_obs_initial)*100, 2), "%)"),
+    paste0(n_obs_removed_nights, " (", round((n_obs_removed_nights/n_obs_initial)*100, 2), "%)"),
+    paste0(n_obs_total_removed, " (", round((n_obs_total_removed/n_obs_initial)*100, 2), "%)"),
+    "",
+    paste0("**", format(n_obs_final, big.mark = ","), "**"),
+    paste0("**", retention_rate, "%**"),
+    "",
+    # About variables :
+    "",
+    as.character(n_vars_initial),
+    paste0(n_vars_removed, " (", round((n_vars_removed/n_vars_initial)*100, 1), "%)"),
+    paste0(n_vars_created, " (", round((n_vars_created/n_vars_initial)*100, 1), "%)"),
+    "",
+    paste0("**", n_vars_final, "**"),
+    paste0("**", (n_vars_final - n_vars_initial), " (-", var_reduction_pct, "%)**")
+  )
+)
+
+# Display the summary
+cleaning_summary |>
+  knitr::kable(
+    col.names = c("Metric", "Value"),
+    caption = "Data Cleaning Summary",
+    align = c("l", "r")
+  )
+```
+
+With only 20 observations removed (0.22%) and 8 variables eliminated (25%) through strategic consolidation, the cleaned dataset maintains statistical power while providing complete 2016 coverage and comparable 8 month periods (Jan-Aug) for year-over-year analysis.
+
+# Data Analysis & Visualization
+
+## RQ1 : Seasonal Booking Patterns and Hotel Type Difference
+
+### Introduction
+
+**Research Objective**
+
+This section addresses the first research question:
+
+**"What was the monthly trend in bookings for French customers in 2016 and how did these patterns evolve through August 2017? Does this trend differ depending on the type of hotel (City vs. Resort)?"**
+
+Understanding seasonal demand fluctuations is critical for revenue management optimization. By identifying peak and off-peak periods, hotels can adjust pricing strategies, staffing levels, and marketing campaigns to maximize occupancy and profitability.
+
+**Analytical Approach**
+
+To comprehensively answer this question, the analysis employs a methodlogy combining descriptive statistics, interactive visualizations, comparative analysis, and statistical validation :
+
+1. **2016 Baseline Establishment**: Complete 12 month seasonal pattern analysis to identify natural demand cycles for both hotel types (year 2016)
+
+2. **Interactive Trend Exploration**: Dynamic visualizations (Plotly) enabling detailed examination of monthly booking volumes, cancellation rates, and revenue metrics through custom hover tooltips
+
+3. **Seasonal Concentration Assessment**: Heatmap analysis revealing, for each hotel type, quarterly demand distribution and identifying high/low intensity periods
+
+4. **Year-over-Year Evolution (2016 vs. 2017)**: Comparative analysis of identical 8 month period (Jan-Aug) to detect growth trajectories and market recovery patterns following the 2015-2016 security crisis
+
+5. **Statistical Validation**: Hypothesis testing (t-tests, Chi-squared tests) to confirm that observed differences between hotel types are statistically significant rather than random variation
+
+### Monthly Booking Trends Analysis (Baseline 2016)
+To answer Research Question 1, we begin by establishing a **12-month baseline** using the complete 2016 calendar year. This full-year analysis captures French booking behavior across all seasons, providing a comprehensive reference framework to identify natural demand patterns and detect potential differences between City and Resort Hotels.
+
+The baseline analysis aggregates monthly bookings by hotel type and calculates key performance indicators including cancellation rates, total revenue, average daily rates (ADR), and stay length. By examining a complete annual cycle, we ensure that seasonal trends are not distorted by incomplete data—a critical requirement for distinguishing genuine hotel-type differences from calendar effects.
+
+```{r}
+#| label: tbl-seasonal-2016
+
+# Complete analysis of 2016 to understand French booking bahavior
+hotel_bookings_2016 <- hotel_bookings_cleaned |>
+  filter(year(arrival_date) == 2016) |>                                      # We filter on 2016 to focus on the complete year
+  summarise(
+    bookings = n(),
+    cancellations_rate = round(mean(is_canceled) * 100, 1),
+    total_revenue = sum(total_revenue, na.rm = TRUE),
+    avg_adr = round(mean(average_daily_rate, na.rm = TRUE), 1),
+    avg_stay_length = round(mean(total_nights),1),
+    .by = c(arrival_month_name, hotel)
+  ) |>
+  arrange(arrival_month_name, hotel)                                         # Arrange in ascending order
+
+# Display the recapitulative table 
+hotel_bookings_2016  |>
+  knitr::kable(
+    col.names = c("Month", "Hotel Type", "Bookings", "Cancel Rate (%)", "Total Revenue (€)", "Average ADR (€)", "Stay nights"),
+    digits = c(0, 0, 0, 1, 0, 1, 1),
+    caption = "2016 Booking Patterns : Complete Seasonal Cycle"
+  )
+
+# Calculate the ratio of the average number of reservations per month for each type of hotel
+avg_bookings_by_hotel <- hotel_bookings_2016 |>
+  summarise(
+    avg_monthly_bookings = mean(bookings),
+    .by = hotel
+  )
+
+# Extract average values for each hotel type
+city_avg <- avg_bookings_by_hotel |> 
+  filter(hotel == "City Hotel") |> 
+  pull(avg_monthly_bookings)
+
+resort_avg <- avg_bookings_by_hotel |> 
+  filter(hotel == "Resort Hotel") |> 
+  pull(avg_monthly_bookings)
+
+# Display ratio results
+cat("\nCity Hotels - Average number of bookings per month :", city_avg, "\n")
+cat("Resort  Hotels - Average number of bookings per month :", resort_avg, "\n")
+```
+
+**Key Observations :** 
+
+The 2016 baseline reveals distinct booking patterns between hotel types. City Hotels demonstrate remarkably stable demand across months (with an average of 369 bookings per month), while Resort Hotels exhibit pronounced seasonality. In fact, the fourth quarter (October - December) emerging as the dominant period rather than the traditional summer peak. This unexpected pattern suggests French customers prefer off-season resort stays, likely driven by school holiday calendars and price sensitivity during non-peak periods.
+
+### Interactive Visualization - 2016 Monthly Trends
+To enable detailed exploration of seasonal patterns through interactive data points, we create a line chart with Plotly hover functionality. This visualization allows stakeholders to examine month-by-month booking dynamics, cancellation rates, and revenue generation without cluttering the base visualization.
+
+Line charts are optimal for time-series visualization because they preserve temporal continuity, reveal trend direction through slopes, enable direct hotel-type comparison, and immediately highlight seasonal peaks and troughs. Moreover, interactive plotly reveales precise metrics (such as exact bookings, cancellation rates, total revenue, average daily rate) on hover, transforming a static trend line into an exploratory tool.
+
+```{r}
+#| label: fig-monthly-trends
+#| fig-cap: "Month-by-month booking dynamics for City and Resort Hotels (2016 data)"
+
+# Prepare data with all necessary metrics
+interactive_trends_data <- hotel_bookings_cleaned |>
+  filter(year(arrival_date) == 2016) |>
+  summarise(
+    bookings = n(),
+    cancellation_rate = round(mean(is_canceled) * 100, 1),
+    total_revenue = round(sum(total_revenue, na.rm = TRUE), 0),
+    avg_adr = round(mean(average_daily_rate, na.rm = TRUE), 1),
+    .by = c(arrival_month_name, hotel)
+  ) |>
+  mutate(
+    arrival_month_name = factor(arrival_month_name, levels = month.name),
+    hover_text = paste0(                                                          # Create a custom hover text with 5 variables
+      "<b>", hotel, " - ", arrival_month_name, "</b><br>",
+      "Bookings: ", format(bookings, big.mark = ","), "<br>",
+      "Cancellation rate: ", cancellation_rate, "%<br>",
+      "Total revenue: ", format(total_revenue, big.mark = ","), " €<br>",
+      "Average price (ADR): ", avg_adr, " €"
+    )
+  )
+
+# Create the graph with ggplot
+graph <- ggplot(interactive_trends_data,                                         # Choose the right variable for each axis
+                  aes(x = arrival_month_name,
+                      y = bookings,
+                      color = hotel,
+                      group = hotel,
+                      text = hover_text)) +
+  geom_line(linewidth = 1) +                                                     # Draw lines connecting monthly data points
+  geom_point(size = 3) +                                                         # Add circular markers at each data point
+  scale_color_manual(                                                            # Determine the color for each hotel type
+    values = c("City Hotel" = "#2E5A88", "Resort Hotel" = "#B85C38"),
+    name = "Hotel Type"
+  ) +
+  scale_y_continuous(labels = scales::label_comma()) +
+  labs(
+    title = "2016 Monthly Booking Trends by Hotel Type",
+    x = "Month",
+    y = "Number of Bookings"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 12, hjust = 0.5),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    axis.title.x = element_text(size = 10),
+    axis.title.y = element_text(size = 10),
+    legend.position = "bottom",
+    legend.text = element_text(size = 8),
+    legend.title = element_blank(),  
+    legend.key.size = unit(0.4, "cm")
+  )
+
+# Convertir en plotly avec hover personnalisé
+plotly::ggplotly(graph, tooltip = "text") |>
+  layout(
+    hovermode = "closest",
+    hoverlabel = list(
+      bgcolor = "white",
+      font = list(size = 10, color = "black")
+    )
+  )
+```
+
+The @fig-monthly-trends reveals two radically different monthly trends :
+
+- **City hotels** (represented by the blue line) show **moderate seasonality** with a baseline of 115 bookings in January, reaching 465 bookings (May) and 567 bookings (October), before falling back to 312 bookings in December. The trajectory fluctuates within a relatively narrow range around the annual average of 370 bookings (represented by the dotted horizontal line), indicating a stable distribution of demand over the year.
+
+- **Resort hotels** (represented by the red line) show **strong seasonality** characterised by a prolonged period of low activity (26 to 79 bookings per month from January to September), followed by a sharp increase in the fourth quarter. In October, the booking rate rose to 55 bookings, then in November it peaked at 135 bookings (+145%). In December, the rate remains at 118 bookings. The horizontal dotted line at around 60 bookings (annual average) highlights that the fourth quarter months are the only ones to exceed the average, while the other nine months consistently perform below average, creating a highly asymmetrical distribution.
+
+### Visualization : Quarterly Booking Concentration
+To quantify seasonal concentration patterns, we create a faceted heatmap showing booking density by quarter and month. This visualization reveals whether demand is evenly distributed across the year or concentrated in specific periods, directly addressing the "hotel-type differences" component of the first research question.
+
+This combination of colour intensity and numbers allows for quick recognition of patterns while also enabling detailed analysis. Each tile gives an exact number of bookings.
+
+```{r}
+#| label: fig-seasonal-heatmap
+#| fig-cap: "Seasonal concentration heatmap showing bookings by month and quarter for City and Resort Hotels (2016 data)"
+
+# Prepare data for heatmap visualization
+heatmap_data <- hotel_bookings_cleaned |>
+  filter(year(arrival_date) == 2016) |>                                            # Filter only to 2016
+  summarise(
+    bookings = n(),
+    avg_adr = mean(average_daily_rate, na.rm = TRUE),
+    .by = c(hotel, arrival_quarter, arrival_month_name)
+  ) |>
+  mutate(
+    arrival_month_name = factor(arrival_month_name, levels = month.name)           # Convert month names to ordered factor
+  )
+
+# Create the matmap
+ggplot(heatmap_data, 
+       aes(x = arrival_month_name,                                                 # Define all axis elements
+           y = arrival_quarter, 
+           fill = bookings)) +
+  geom_tile(color = "white", linewidth = 2) +
+  geom_text(                                                                       # Add and format texte inside each tile
+    aes(label = scales::comma(bookings)),
+    color = "white",
+    size = 4.5,
+    fontface = "bold"
+  ) +
+  facet_grid(hotel ~ ., scales = "free_y") +                                       # Create separate rows for City Hotel and Resort Hotel
+  scale_fill_gradient2(                                                            # Indicate the gradient color
+    low = "#3498db",
+    mid = "#f39c12",
+    high = "#e74c3c",
+    midpoint = median(heatmap_data$bookings),
+    name = "Bookings",
+    labels = scales::label_comma()
+  ) +
+  labs(                                                                             # Add labels and tiles
+    title = "Seasonal Concentration Heatmap",
+    x = "Month",
+    y = "Quarter",
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 14, hjust = 0.5),
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 11, face = "bold"),
+    strip.text = element_text(face = "bold", size = 12),
+    legend.position = "right",
+    panel.grid = element_blank()
+  )
+```
+
+This @fig-seasonal-heatmap reveals **starkly contrasting seasonality patterns** between hotel types.
+
+- City Hotels maintain **relatively stable year-round demand**, with quarterly volumes ranging from 683 to 1,301 bookings. No single quarter dominates, though Q4 peaks slightly (567 in October)
+
+- Resort Hotels exhibit **extreme Q4 concentration**, with October-December capturing 308 bookings (over 40% of annual volume) while Q1-Q2 months languish at 26-79 bookings each. The color gradient—shifting from pale orange (indicating a resort Q1-Q3 underperformance) to deep red (Q4 intensity). This, visually confirms that Resort demand clusters in autumn-winter, defying traditional summer vacation expectations.
+
+This concentration pattern justifies fundamentally different approaches depending on the type of hotel. City hotels can maintain a constant level of staffing and prices throughout the year, while resort hotels need to maximise their revenues during the three peak months and run **off-season promotional campaigns**. The concentration of 40% of annual bookings over three months justifies targeted marketing investment between September and November in order to capture advance bookings for the fourth quarter.
+
+### Visualization - Financial Impact of Seasonal Patterns
+To demonstrate that seasonality affects revenue (not just booking volumes), we create a stacked area chart showing monthly revenue contribution by hotel type. This financial perspective reveals whether booking patterns translate into proportional revenue generation, which is critical for profitability assessment.
+
+Unlike a simple line chart (which would show two separate trends), stacking reveals the **combined market dynamic** while preserving hotel-type differentiation. This is essential for understanding total market seasonality and competitive positioning.
+
+```{r}
+# Prepare revenue data for the chart
+revenue_data <- hotel_bookings_cleaned |>
+  filter(year(arrival_date) == 2016) |>
+  summarise(
+    total_revenue = sum(total_revenue, na.rm = TRUE),                        # Calculate total revue per month and hotel type
+    .by = c(arrival_month_name, hotel)                                       # Group by month and hotel type
+  ) |>
+  mutate(
+    arrival_month_name = factor(arrival_month_name, levels = month.name)
+  )
+
+# Create stacked area
+ggplot(revenue_data, 
+       aes(x = arrival_month_name,                                           # Determine the right variable for each axis
+           y = total_revenue, 
+           fill = hotel,
+           group = hotel)) +
+  geom_area(alpha = 0.6, position = "stack") +                               # Create filled areas 
+  geom_line(                                                                 # Add border lines on top of areas
+    aes(color = hotel),
+    position = "stack",
+    linewidth = 1.2
+  ) +
+  scale_fill_manual(                                                         # Define colors for area fills
+    values = c("City Hotel" = "#2E5A88", "Resort Hotel" = "#B85C38"),
+    name = "Hotel Type"
+  ) +
+  scale_color_manual(                                                        # Define colors for border lines
+    values = c("City Hotel" = "#2E5A88", "Resort Hotel" = "#B85C38"),
+    guide = "none"
+  ) +
+  scale_y_continuous(                                                        # Define the tyope of data in the y_axis
+    labels = scales::label_currency(prefix = "€", suffix = "K", scale = 1e-3),
+    expand = expansion(mult = c(0, 0.1))
+  ) +
+  labs(                                                                      # Add plot labels and titles
+    title = "Revenue Peaks Align with Booking Patterns",
+    x = "Month",
+    y = "Total Revenue",
+    caption = "Source: French hotel bookings (2016) | Resort revenue spikes in Oct-Nov-Dec"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 14, hjust = 0.5),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = "top",
+    legend.text = element_text(size = 10),
+    legend.title = element_blank(),      
+    legend.key.size = unit(0.4, "cm")
+  )
+```
+
+The stacked area chart confirms a critical insight: **booking seasonality directly translates to revenue seasonality**, confirming the business importance of addressing seasonal patterns through differentiated pricing and marketing strategies.
+
+- **City Hotels** demonstrate **moderate seasonal fluctuations** with revenue ranging from 1.000.000 € (January) to 8.000.000 at 10.000.000€ (during April and October peaks), maintaining a consistent baseline throughout the year. 
+
+- **Resort Hotels** contribute minimally during Q1-Q3 but experience sharp Q4 revenue concentration. October alone generates approximately 2.000.000€ in incremental revenue, with August contributing an additional 1.500.000€. Despite lower overall booking volumes, this autumn-winter concentration represents a fundamentally different revenue model than City Hotels' year-round distribution.
+
+The alignment of revenue and volume justifies specific approaches for each type of hotel rather than uniform strategies. Resort hotels should implement **aggressive yield management in the fourth quarter** with prices increased by 15 to 20 % during the peak demand period (October to December). By maximising their revenues during this three-month period, they can offset nine months of weaker performance. Conversely, city hotels benefit from the fact that **their occupancy rates remain stable**. This allows them to maintain predictable revenue streams without risking losing bookings due to excessive price fluctuations.
+
+### Quantifying Seasonal Patterns : 2016 Metrics
+
+To rigorously assess seasonal differences between hotel types, we calculate three key metrics that quantify demand stability and concentration patterns : 
+
+- the **coefficient of variation (cv)** measures relative volatility by comparing standard deviation to mean monthly bookings—lower values indicate stable year-round demand, while higher values signal pronounced seasonality
+
+- identify **peak months** where bookings exceed the annual average, revealing periods of high demand and consumer patterns
+
+- the **quarterly concentration analysis** determines whether demand is evenly distributed or concentrated in specific periods (for example a Q4 dominance)
+
+This quantitative approach enables us to distinguish stable demand patterns from volatile seasonal fluctuations, providing an evidence-based foundation for differentiated revenue management strategies.
+```{r}
+#Calculate key metrics to understand seasonnality
+seasonality_metrics <- hotel_bookings_2016 |>
+  summarise(
+    total_annual = sum(bookings),
+    monthly_avg = round(mean(bookings), 0),
+    monthly_sd = round(sd(bookings), 1),
+    peak_month = arrival_month_name[which.max(bookings)],
+    peak_bookings = max(bookings),
+    .by = hotel
+  )
+
+# Quarterly concentration analysis
+quarterly_split <- hotel_bookings_cleaned |>
+  filter(year(arrival_date) == 2016) |>
+  summarise(
+    bookings = n(),
+    .by = c(hotel, arrival_quarter)
+  ) |>
+  mutate(
+    total_annual = sum(bookings),
+    quarter_pct = round(bookings / total_annual * 100, 1),
+    .by = hotel
+  ) |>
+  arrange(hotel, arrival_quarter)
+
+# Summer concentration specifically
+summer_concentration <- hotel_bookings_cleaned |>
+  filter(
+    year(arrival_date) == 2016,
+    arrival_month_name %in% c("June", "July", "August")
+  ) |>
+  summarise(
+    summer_bookings = n(),
+    .by = hotel
+  ) |>
+  left_join(
+    summarise(filter(hotel_bookings_cleaned, year(arrival_date) == 2016), 
+              total_annual = n(), .by = hotel),
+    by = "hotel"
+  ) |>
+  mutate(summer_pct = round(summer_bookings/total_annual * 100, 1))
+
+seasonality_summary <- seasonality_metrics |>
+  left_join(
+    quarterly_split |>
+      filter(arrival_quarter == "Q4") |>
+      select(hotel, q4_pct = quarter_pct),
+    by = "hotel"
+  ) |>
+  left_join(
+    select(summer_concentration, hotel, summer_pct),
+    by = "hotel"
+  ) |>
+  mutate(
+    coefficient_variation = round((monthly_sd / monthly_avg) * 100, 1)
+  )
+
+seasonality_summary |>
+  select(hotel, total_annual, monthly_avg, monthly_sd, coefficient_variation, peak_month, peak_bookings, summer_pct, q4_pct) |>
+  knitr::kable(
+    col.names = c("Hotel Type", "Annual Bookings", "Monthly Avg", "Monthly SD", "Coefficient Variation (%)", "Peak Month", "Peak Volume", "Summer Bookings (%)", "Q4 (%)"),
+    format.args = list(big.mark = ","),
+    caption = "2016 Seasonality Analysis: City vs Resort Hotels"
+  )
+
+
+# Extract key insights for the analysis
+city_cv <- filter(seasonality_summary, hotel == "City Hotel")$coefficient_variation
+resort_cv <- filter(seasonality_summary, hotel == "Resort Hotel")$coefficient_variation
+
+city_summer <- filter(seasonality_summary, hotel == "City Hotel")$summer_pct
+resort_summer <- filter(seasonality_summary, hotel == "Resort Hotel")$summer_pct
+
+city_q4 <- filter(seasonality_summary, hotel == "City Hotel")$q4_pct
+resort_q4 <- filter(seasonality_summary, hotel == "Resort Hotel")$q4_pct
+
+cat("\nKey Insights (2016):\n")
+cat("- City Hotels - Coefficient of variation in bookings:", city_cv,"\n")
+cat("- Resort Hotels - Coefficient of variation in bookings:", resort_cv,"\n")
+cat("- City Hotels - Percentage of Summer Bookings:", city_summer,"\n")
+cat("- Resort Hotels - Percentage of Summer Bookings:", resort_summer,"\n")
+cat("- City Hotels - Percentage of Bookings during Q4:", city_q4,"\n")
+cat("- Resort Hotels - Percentage of Bookings during Q4:", resort_q4,"\n")
+```
+
+**Comparative analysis of 2016 French booking patterns reveals divergent hotel-type seasonality :**
+
+- Contrary to the usual trends in seaside resorts, summer is not the peak period for French customers. Resort hotels capture only 18.4% of annual bookings between June and August, while the fourth quarter (October-December) accounts for 42.8% of bookings, making it the real peak period. November appears to be the busiest month, suggesting that French guests prefer off-season stays due to the holiday calendar (autumn and end-of-year holidays) and their price sensitivity.
+
+- Conversely, city hotels show remarkable stability: summer (22.8%) and the fourth quarter (27.7%) show an almost identical concentration, with a peak in October due to business travel and cultural tourism. This balanced profile (coefficient of variation = 34% compared to 75% for resort hotels) allows for predictable operations.
+
+- Commercial impact: the difference between the fourth quarter and summer for resort hotels justifies the reallocation of marketing budgets to autumn/winter campaigns and the implementation of specific pricing strategies in the fourth quarter, while city hotels can maintain consistency throughout the year.
+
+### Year-Over-Year Evolution : 2017 Recovery Pattern
+
+To assess how booking patterns evolved during the 2017 recovery period, we compare identical 8-month windows (January-August 2016 vs 2017) to ensure statistical validity. This year-over-year analysis tracks booking volume, pricing (ADR), revenue generation, and cancellation rates, revealing divergent recovery trajectories between hotel types.
+
+```{r}
+# Compare period from January through August for both years to track recovery
+yoy_bookings <- hotel_bookings_cleaned |>
+  filter(month(arrival_date) <= 8) |>                                 # Comparable periods only (from January through August)
+  mutate(arrival_year = year(arrival_date)) |>
+  summarise(
+    bookings = n(),
+    avg_adr = round(mean(average_daily_rate, na.rm = TRUE), 1),
+    total_revenue = sum(total_revenue, na.rm = TRUE),
+    cancellation_rate = round(mean(is_canceled) * 100, 1),
+    .by = c(arrival_year, arrival_month_name, hotel)
+  )
+
+# Reshape for side-by-side comparison
+yoy_comparison <- yoy_bookings |>
+  pivot_wider(
+    id_cols = c(arrival_month_name, hotel),
+    names_from = arrival_year,
+    values_from = c(bookings, avg_adr, total_revenue),
+    names_sep = "_"
+  ) |>
+  mutate(
+    growth_pct = round((bookings_2017 - bookings_2016) / bookings_2016 * 100, 1),
+    adr_change_pct = round((avg_adr_2017 - avg_adr_2016) / avg_adr_2016 * 100, 1),
+    revenue_growth_pct = round((total_revenue_2017 - total_revenue_2016) / total_revenue_2016 * 100, 1)
+  ) |>
+  arrange(arrival_month_name, hotel)
+
+# Display comparison
+yoy_comparison |>
+  select(arrival_month_name, hotel, bookings_2016, bookings_2017, growth_pct, 
+         avg_adr_2016, avg_adr_2017, adr_change_pct) |>
+  knitr::kable(
+    col.names = c("Month", "Hotel", "2016", "2017", "Booking Growth % (2016 VS 2017)", "2016 ADR (€)", "2017 ADR (€)", "Variation in Average Price (%)"),
+    digits = 1,
+    caption = "Year-over-Year Comparison: January-August (2016 vs 2017)"
+  )
+```
+
+The year-over-year comparison reveals **asymmetric recovery trajectories** between hotel types:
+
+- **City hotels** showed modest volume growth (+17% overall bookings) concentrated in Q1 (January +85%, March +88%), but plateaued mid-year with July declining -11%. As for revenue, it fell by 20.7% despite an increase in volume, driving by aggressive spring discounting (March -31.5%, April -40.2% of the average daily rate). This pattern suggests a **defensive pricing policy under competitive pressure**. Hotels had to sacrifice their margins to maintain their occupancy rates.
+
+- **Resort hotels** experienced explosive growth at the beginning of the year (January +146%, March +243%), extending the momentum of the fourth quarter of 2016 to achieve a sustained six-month high season (from October 2016 to March 2017). This momentum persisted throughout the summer (July +33%, August +22%), with pricing power fully restored. The average daily rate (ADR) increased up to +137.9% in April, indicating strong demand and lower price sensitivity.
+
+**Key insight** : The trend observed in 2017 confirms that demand for French resort hotels is no longer concentrated solely in the fourth quarter, but now extends throughout **autumn, winter and spring** (October to March). This fundamentally changes the seasonal assumptions established in the 2016 baseline scenario. Conversely, city hotels are facing structural margin compression, requiring strategic repositioning that goes beyond price competition.
+
+### Visualization : Year-over-Year Monthly Booking Comparison
+To visualize the year-over-year recovery patterns identified in the analysis, we create a grouped bar chart comparing monthly bookings between 2016 and 2017. This visualization uses bars to separate City and Resort hotels, enabling direct comparison of recovery trajectories. The grouped bar format allows month-by-month assessment of growth dynamics.  
+```{r}
+#| label: fig-yoy-growth
+#| fig-cap: "Resort Hotels achieve 50% growth vs City Hotels' 17%"
+
+
+# Prepare the data year-over-year
+bar_data <- yoy_bookings |>
+  mutate(
+    arrival_month_name = factor(arrival_month_name, levels = month.name[1:8]) # Convert arrival_month_name as a factor (january = 1 through august = 8)
+  )
+
+#Create the grouped bar chart
+ggplot(bar_data, 
+       aes(x = arrival_month_name,                           # Determine the different axis of the graph
+           y = bookings, 
+           fill = factor(arrival_year))) +                   # Group data by the arrival_year
+  geom_col(position = "dodge", width = 0.7) +                # Indicate that you want to put the data side by side
+  geom_text(
+    aes(label = scales::comma(bookings)),
+    position = position_dodge(width = 0.7),
+    vjust = -0.5,
+    size = 3
+  ) +
+  facet_wrap(~hotel, nrow = 2, scales = "free_y") +         # Create separate panels for each hotel type
+  scale_fill_manual(                                        # Determine the color for each year
+    values = c("2016" = "#AED9E0", "2017" = "#FFB7B2"),
+    name = "Year"
+  ) +
+  scale_y_continuous(
+    labels = scales::label_comma(),
+    expand = expansion(mult = c(0, 0.1))
+  ) +
+  labs(                                                     # Add plot label and Title
+    title = "Booking growth dynamics: City Hotels vs Resort Hotels",
+    subtitle = "Year-over-Year comparative analysis for the period from January through August (2016–2017)",
+    x = "Month",
+    y = "Number of Bookings",
+  ) +
+  theme_minimal() +
+  theme(                                                    # Customize all the elements
+    plot.title = element_text(face = "bold", size = 14, hjust = 0.5),
+    plot.subtitle = element_text(size = 11, color = "gray40", hjust = 0.5),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = "top",
+    strip.text = element_text(face = "bold", size = 12),
+    panel.grid.major.x = element_blank()
+  )
+```
+
+The @fig-yoy-growth confirms contrasting recovery narratives. For Resort Hotels, the pink bars (2017) tower above blue bars (2016) in Q1, illustrating explosive early-year growth that extends the 2016 Q4 surge. City Hotels show more modest differences, with 2017 bars slightly taller in spring but converging or shrinking in summer. This group bar chart clearly demonstrates that French booking preferences now concentrate in a 6-month autumn-winter-spring period (from October to March) for resort properties, fundamentally reshaping traditional summer-focused strategies.
+
+### Quantifying Recovery Performance: Growth Rates and Extremes
+
+To quantify overall recovery performance, we aggregate total bookings, revenue, and average daily rates for each hotel type across the comparable 8-month periods. To calculate growth rates, we used shift functions to measure year-on-year variations. We also identified extremes to highlight the best and worst performing months.
+
+```{r}
+# Aggregation of key indicators by year and hotel type
+overall_growth <- yoy_bookings |>
+  summarise(
+    total_bookings = sum(bookings),                                # Total number of bookings over the period
+    total_revenue = sum(total_revenue),                            # Total revenue generated
+    avg_adr = mean(avg_adr),                                       # Average daily price
+    .by = c(arrival_year, hotel)                                   # Grouping by year and hotel type
+  ) |>
+  #Calculate growth rates
+  arrange(hotel, arrival_year) |>
+  mutate(
+    bookings_growth = (total_bookings - lag(total_bookings)) / lag(total_bookings) * 100,   # Calculate the percentage growth in bookings
+    revenue_growth = (total_revenue - lag(total_revenue)) / lag(total_revenue) * 100,       # Calculate the percentage growth in revenue
+    .by = hotel
+  )
+#Creation of the Summary Report
+cat("\n Year-over-Year Growth (Jan-Aug)\n")
+cat(strrep("=",60), "\n")
+
+for(h in c("City Hotel", "Resort Hotel")) {                                       # Extract data for 2017 with the previously calculated growth
+  growth_data <- filter(overall_growth, hotel == h, arrival_year == 2017)
+  
+  cat(h, ":\n")
+  cat("- Bookings growth:", round(growth_data$bookings_growth, 1), "%\n")        
+  cat("- Revenue growth:", round(growth_data$revenue_growth, 1), "%\n")
+  cat("- Average daily rate:", round(growth_data$avg_adr, 1), "€\n\n")
+}
+
+# Identify strongest/weakest growth months
+growth_extremes <- yoy_comparison |>
+  arrange(desc(growth_pct)) |>
+  select(arrival_month_name, hotel, growth_pct)
+
+# Display the 3 best monthly performances
+cat("Strongest growth months:")
+growth_extremes |> head(3) |> knitr::kable()
+
+# Display the 3 lowest performances
+cat("Declining months:")
+growth_extremes |> tail(3) |> knitr::kable()
+```
+
+**Recovery Performance Summary :**
+
+The year-over-year comparison reveals **stark hotel-type divergence** in recovery trajectories. Resort Hotels achieved **triple the growth rate** of City Hotels (bookings : +49.9% vs. +17.0%; revenue : +83.7% vs. -20.7%), confirming that leisure travel dominated post-crisis recovery while urban tourism lagged.
+
+- **Resort hotels** benefited from the recovery in demand thanks to their volume and pricing power. Indeed, this analysis also confirms that the strongest months in terms of growth (January +146%, March +243%) were recorded in the first quarter of 2017, extending the momentum of the fourth quarter of 2016 to form a **sustained six-month high season** (October 2016-March 2017). 
+
+- **City Hotels face a critical volume versus margin dilemma**: despite 17% booking growth, revenue declined 20.7% due to aggressive spring discounting (average ADR reduction of -31.5%). This defensive pricing strategy prioritised occupancy maintenance over profitability, suggesting intense competitive pressure—potentially from other European cities or domestic market saturation. Summer performance deteriorated further (July -11%, August -17%), indicating urban destinations struggled precisely when traditional peak season should have driven recovery.
+
+The 2017 evolution confirms that seasonal booking patterns differ greatly depending on the type of hotel. Resort Hotels exhibit extended bimodal seasonality (Q4 + Q1), while City Hotels demonstrate year-round fragility requiring strategic repositioning beyond price competition alone.
+
+### Statistical Validation : Confirming Observed Patterns
+To confirm that observed booking patterns are statistically significant rather than random variation, we conduct three hypothesis tests :
+
+1. t-test comparing mean monthly volumes between City and Resort hotels,
+
+2. chi-squared test assessing association between hotel type and seasonal quarter,
+
+3. paired t-test evaluating 2017 vs 2016 monthly volumes
+
+```{r}
+cat(strrep("=",70), "\n")
+cat("STATISTICAL VALIDATION OF OBSERVED PATTERNS\n")
+cat(strrep("=",70), "\n\n")
+
+# Test 1: Do City and Resort hotels have different monthly bookings ?
+city_monthly_vols <- hotel_bookings_2016|>                                  #Extraction of the number of monthly reservations made in 2016 in 'City Hotels'
+  filter(hotel == "City Hotel") |>
+  pull(bookings)
+
+resort_monthly_vols <- hotel_bookings_2016 |>                               #Extraction of the number of monthly reservations made in 2016 in 'Resort Hotels'
+  filter(hotel == "Resort Hotel") |>
+  pull(bookings)
+
+t_test_bookings <- t.test(city_monthly_vols, resort_monthly_vols)           #t.test -> to compare the 2 means obtained previously
+
+cat("(Test 1) - Hypothesis: City and Resort hotels have different monthly booking volumess\n")
+cat("--------------------------------------\n")
+cat("City Hotel - Mean monthly volume:", round(mean(city_monthly_vols), 0), "\n")
+cat("Resort Hotel - Mean monthly volume:", round(mean(resort_monthly_vols), 0), "\n")
+cat("Difference:", round(mean(city_monthly_vols) - mean(resort_monthly_vols), 0), "bookings/month\n")
+cat("t-statistic:", round(t_test_bookings$statistic, 3), "\n")
+cat("p-value:", format.pval(t_test_bookings$p.value, digits = 3), "\n")
+
+cat("\nInterpretation :\n")
+cat("p-value = ", t_test_bookings$p.value, "(p-value < 0.05) -> City hotels have significantly higher monthly volumes than Resort hotels")
+
+# Test 2: Is hotel type associated with seasonal distribution ?
+seasonal_test_data <- hotel_bookings_cleaned |>
+  filter(year(arrival_date) == 2016, arrival_quarter %in% c("Q1", "Q2", "Q3", "Q4")) |>                #Filter quarters to know if this one influences the type of hotels chosen by French people
+  select(hotel, arrival_quarter)
+
+# Now, we want to see of 'hotel' & 'arrival_quarter' are independant or no
+chi_test <- chisq.test(table(seasonal_test_data$hotel, seasonal_test_data$arrival_quarter))
+
+cat("(Test 2) - Hypothesis: Hotel type and seasonal quarter are associated\n")
+cat("----------------------------------------\n")
+cat("Chi-squared statistic:", round(chi_test$statistic, 3), "\n")
+cat("p-value:", format.pval(chi_test$p.value, digits = 3), "\n")
+
+cat("\nInterpretation :\n")
+cat("p-value =", chi_test$p.value, "(p-value < 0.05) -> Hotel type significantly affects seasonal booking distribution")
+
+# Test 3: Did 2017 show significant growth compared to 2016 ?
+# Compare the same months (January-August) in 2016 and 2017
+bookings_2016_jan_aug <- yoy_bookings |>
+  filter(arrival_year == 2016) |>
+  pull(bookings)
+
+bookings_2017_jan_aug <- yoy_bookings |>
+  filter(arrival_year == 2017) |>
+  pull(bookings)
+
+#paired t-test: comparing the same months but in two different years
+paired_test <- t.test(bookings_2017_jan_aug, bookings_2016_jan_aug, paired = TRUE)
+
+cat("(Test 3) - Hypothesis: 2017 monthly volumes significantly exceed 2016 (Jan-Aug)\n")
+cat("-------------------------------------------\n")
+cat("2016 - Mean monthly volume:", round(mean(bookings_2016_jan_aug), 0), "\n")
+cat("2017 - Mean monthly volume:", round(mean(bookings_2017_jan_aug), 0), "\n")
+cat("Mean increase:", round(mean(bookings_2017_jan_aug - bookings_2016_jan_aug), 0), "bookings/month\n")
+cat("t-statistic:", round(paired_test$statistic, 3), "\n")
+cat("p-value:", format.pval(paired_test$p.value, digits = 3), "\n")
+
+cat("\nInterpretation :\n")
+cat("p-value =", paired_test$p.value, "(p-value > 0.05) -> No significant year-over-year difference")
+```
+
+All three tests confirm statistical significance (p < 0.05) :
+
+- City Hotels have significantly higher monthly volumes than Resort Hotels (t-test p < 0.001),
+
+- hotel type significantly affects seasonal booking distribution (χ² p < 0.001),
+
+- and while 2017 shows absolute growth, the paired t-test (p > 0.05) indicates the increase is not uniformly significant across all months when accounting for monthly pairing.
+
+This validates hotel-type divergence while suggesting recovery momentum concentrated in specific months rather than across the board.
+
+::: {.callout-important}
+### Answer to Research Question 1
+  **What was the monthly trend in bookings for French customers in 2016 and how did these patterns evolve through August 2017 ? Does this trend differ depending on the type of hotel (City vs. Resort) ?**
+
+The analysis of 9,047 French bookings reveals **fundamentally different seasonal profiles** between hotel types confirmed through the previous statistical validation.
+
+**2016 Baseline Patterns:**  
+
+City Hotels maintained **stable year-round demand** (average 370 bookings/month, with a coefficient of variation = 34%), with balanced distribution across quarters and October peaks. Resort hotels, on the other hand, showed **extreme concentration in the fourth quarter**, with 42.8% of annual bookings clustered between October and December (November peak: 136 bookings, +145% compared to the average), while summer represented only 18.4% of volume, contradicting traditional vacation assumptions. This pattern reflects French preferences for off-season resort stays aligned with school holidays (autumn/Christmas breaks) and price sensitivity.
+
+**2017 Recovery Evolution (Jan-Aug comparison):**
+
+Resort hotels **experienced explosive growth** (bookings up 49.9%, revenue up 83.7%) concentrated in the first quarter (January up 146%, March up 243%). This extended the momentum of the fourth quarter of 2016, resulting in a sustained six-month high season (October to March) with strong pricing power (ADR up +137.9%). On the other hand, city hotels posted **modest growth in bookings** (+17.0%), but their revenue fell by 20.7% due to aggressive discounts in the spring (ADR down 40.2% in April). This indicates that city hotels had to reduce their margins due to competition. The situation deteriorated further during the summer (July -11%, August -17%).
+
+We can therefore conclude that **there are indeed differences between hotel types**. These differences are fundamental and require differentiated strategies. City hotels operate with **stable demand** throughout the year, but face competitive vulnerability that requires **differentiation beyond price**. Resort hotels experience **extreme seasonality** between October and March, which justifies **aggressive yield management** in the fourth quarter (+15 to 20% price premiums) and **off-season promotional campaigns** to stimulate demand in the first and third quarters. French travellers have distinct seasonal preferences depending on the type of establishment, which fundamentally challenges traditional assumptions about the hotel industry.
+::: 
+
+## RQ2 : Lead Time as Cancellation Predictor
+
+### Introduction 
+
+**Research Objective**
+
+This section addresses the second research question :
+
+  **Is a longer booking lead time a reliable predictor of cancellations among French customers ?**
+
+Cancellation management is a critical revenue protection challenge for hotels. By understanding the relationship between booking advance time and cancellation likelihood, hotels can implement risk-based policies, optimize overbooking strategies, and allocate resources to high-value confirmed reservations rather than volatile bookings.
+
+**Analytical Approach**
+
+To answer this question, we use several approach such as correlation analysis, statistical testing, risk segmentation, and financial impact quantification :
+
+1. Correlation analysis: to determine whether there is a correlation between lead time and the probability of cancellation for both types of hotels
+
+2. Statistical validation: hypothesis testing to confirm that the relationship is statistically significant and not due to chance
+
+3. Interactive visualization: dynamic graphs showing the evolution of the cancellation rate in different booking time categories, with detailed measurements on hover.
+
+4. Risk segmentation: calculation of cancellation rates and relative risk multipliers for the period from the same day to more than 6 months in advance in order to identify critical thresholds.
+
+5. Quantification of financial impact: measurement of total revenue losses by booking timeframe segment
+
+6. Risk profile analysis: identification of the combinations of bookings presenting the highest and lowest risk
+
+7. Comparison of deadline distribution: visual comparison of deadline patterns between canceled and confirmed bookings in order to detect differences in behavior
+
+8. Executive Dashboard Integration: bring together the four main graphs in a single dashboard to facilitate strategic decision-making, particularly regarding cancellation management.
+
+### Measuring Lead Time-Cancellation Relationship
+To determine whether lead time can predict cancellations, we must calculate the correlation coefficients between lead time (in days) and cancellation status. Correlations are calculated both overall and by hotel type in order to identify differences between urban establishments and hotel complexes.
+```{r}
+# Calculate correlation between lead time and cancellation
+correlation_leadtime <- cor(
+  hotel_bookings_cleaned$lead_time,
+  as.numeric(hotel_bookings_cleaned$is_canceled),
+  use = "complete.obs"
+)
+
+cat(strrep("=",70), "\n")
+cat("CORRELATION ANALYSIS: Lead Time vs Cancellation\n")
+cat(strrep("=",70), "\n\n")
+
+cat("Correlation coefficient :", round(correlation_leadtime, 3), "\n")                     #Display the correlation coefficient
+cat("There are a",                                                                         #Display correlation interpretation with conditional function
+    ifelse(abs(correlation_leadtime) >= 0.3, "moderate to strong",
+           ifelse(abs(correlation_leadtime) >= 0.1, "weak", "very weak")),
+    "positive correlation between both variables\n\n")
+
+cat("For every additional 100 days of lead time, cancellation probability increases by approximately", round(correlation_leadtime * 100, 1), "percentage points.\n\n")
+
+#Check if this correlation differs between City Hotel and Resort Hotel
+cor_by_hotel <- hotel_bookings_cleaned |>
+  summarise(
+    correlation = cor(lead_time, as.numeric(is_canceled)),
+    .by = hotel
+  )
+
+cat("Correlation by hotel type:")
+cor_by_hotel |> knitr::kable(digits = 3)
+
+#Store the correlation for each hotel type
+resort_cor <- cor_by_hotel |> filter(hotel == "Resort Hotel") |> pull(correlation)
+city_cor   <- cor_by_hotel |> filter(hotel == "City Hotel") |> pull(correlation)
+
+cat("Lead Time & Cancellation Correlation : stronger for resort hotels, than for city hotels (",round(resort_cor, 3),">",round(city_cor, 3),")")
+```
+
+A **weak positive correlation** (r = 0.132) confirms that longer lead times associate with higher cancellation probability, though the relationship is modest in strength. The correlation is **stronger for Resort Hotels** (r = 0.307) than City Hotels (r = 0.103), suggesting leisure travelers exhibit significantly more volatile long-term commitment compared to urban business travelers. Resort guests are nearly **3 times more sensitive** to lead time than City guests.
+
+For every additional 100 days of lead time, cancellation probability increases by approximately **13.2 percentage points** overall. While the overall correlation is weak, this one reveals that lead time is a meaningful predictor. Specifically for Resort bookings, where the moderate correlation (r = 0.307) justifies incorporating lead time into risk assessment models. 
+
+### Statistical Validation : Lead Time Differential
+To validate the correlation findings with hypothesis testing, we conduct two tests :
+
+1. Independent t-test comparing mean lead times between cancelled and confirmed bookings,
+
+2. chi-squared test assessing whether lead time categories exhibit different cancellation rates
+
+These tests confirm whether observed differences are statistically significant.
+
+```{r}
+cat(strrep("=",70), "\n")
+cat("HYPOTHESIS TESTING: Lead Time Effect on Cancellations\n")
+cat(strrep("=",70), "\n\n")
+
+# (Test 1) - Hypothesis : Do canceled bookings have longer lead times ?
+
+# Compare mean Lead Time for cancelled bookings and for confirmed bookings
+canceled_leads <- hotel_bookings_cleaned |>       # Firstly, select cancelled bookings
+  filter(is_canceled == TRUE) |>
+  pull(lead_time)
+
+confirmed_leads <- hotel_bookings_cleaned |>      # Secondly, select confirmed bookings
+  filter(is_canceled == FALSE) |>
+  pull(lead_time)
+
+# Do the statistical test
+t_test_leads <- t.test(canceled_leads, confirmed_leads)
+
+cat("Test 1 : Lead Time Difference (Canceled vs Confirmed)\n")
+cat("-----------------------------------------------------\n")
+cat("Lead Time (mean) - Canceled bookings:", round(mean(canceled_leads), 1), "days\n")
+cat("Lead Time (mean) - Confirmed bookings:", round(mean(confirmed_leads), 1), "days\n")
+cat("Difference:", round(mean(canceled_leads) - mean(confirmed_leads), 1), "days\n")
+cat("t-statistic:", round(t_test_leads$statistic, 3), "\n")
+cat("p-value:", format.pval(t_test_leads$p.value, digits = 3), "\n\n")
+
+cat("We can see that", 
+    ifelse(t_test_leads$p.value < 0.001,
+           "canceled bookings have significantly longer lead times (p < 0.001)",
+           "no significant difference"), "\n\n")
+
+# (Test 2) - Hypothesis : Lead Time categories have different cancellation rates
+# For this statistical test, we used the variable created in 'data cleaning' section ('lead_time_category')
+chi_test_leadtime <- chisq.test(table(hotel_bookings_cleaned$lead_time_category, 
+                                      hotel_bookings_cleaned$is_canceled))
+
+cat("TEST 2: Lead Time Category × Cancellation Association\n")
+cat("------------------------------------------------------\n")
+cat("Chi-squared statistic:", round(chi_test_leadtime$statistic, 3), "\n")
+cat("p-value:", format.pval(chi_test_leadtime$p.value, digits = 3), "\n\n")
+
+cat("We can conclude that", 
+    ifelse(chi_test_leadtime$p.value < 0.001,
+           "Lead Time category significantly predicts cancellation (p < 0.001)",
+           "no significant association"), "\n")
+```
+
+Both hypothesis tests confirm the relationship between delay and cancellation with an extremely high level of statistical confidence. The **t-test** (t-statistic = 12.707, p-value < 2e-16) confirms that cancelled bookings have significantly longer lead times than confirmed bookings : **103.9 days versus 78.8 days**. The **chi-square test** (chi-squared statistic = 287.611, p-avalue < 2e-16) further establishes that the **delay category significantly predicts cancellation status**, rejecting the null hypothesis of independence.
+
+Thus, the high value obtained in the t-test (t-statistic = 12.707) and the p-values close to zero indicate that this is **a strong trend**. However, the practical effect is moderate : a difference of 25 days represents an approximately 32% increase in the delay for cancelled bookings. This confirms that delay is a **statistically significant predictor, but not the only one**, which must be integrated with other risk factors (customer type, distribution channel) to develop comprehensive cancellation risk management strategies.
+
+### Interactive Visualization : Lead Time vs Cancellation Rate
+
+To enable detailed exploration of the lead time-cancellation relationship, we create an interactive scatter plot using Plotly. Each point represents a lead time category, with bubble size indicating booking volume, position showing cancellation rate vs average lead time, and color distinguishing hotel types. Custom hover labels display 7 variables including lost revenue and median booking value for comprehensive risk assessment.
+
+```{r}
+#| label: fig-lead-correlation
+#| fig-cap: "Longer lead times correlate with higher cancellation risk"
+
+
+# Prepare data for the interactive graph
+risk_interactive_data <- hotel_bookings_cleaned |>
+  summarise(
+    n_bookings = n(),
+    n_canceled = sum(is_canceled),
+    cancellation_rate = round(mean(is_canceled) * 100, 1),
+    avg_lead_time = round(mean(lead_time), 0),
+    median_revenue = round(median(total_revenue, na.rm = TRUE), 0),
+    total_lost_revenue = round(sum(ifelse(is_canceled, total_revenue, 0), na.rm = TRUE), 0),
+    .by = c(lead_time_category, hotel)                                                                          # Group calculations by 'lead_time_category' and 'hotel' variables  
+  ) |>
+  mutate(
+    hover_label = paste0(                                                                                       # Create custom HTML text that will be displayed when hovering over each bubble
+      "<b>", hotel, "</b><br>",                                                                                 # With 7 variables
+      "Booking Window: ", lead_time_category, "<br>",
+      "Average Lead Time: ", avg_lead_time, " jours<br>",
+      "Bookings: ", format(n_bookings, big.mark = ","), "<br>",
+      "Cancellations: ", n_canceled, " (", cancellation_rate, "%)<br>",
+      "Lost Revenue: ", format(total_lost_revenue, big.mark = ","), " €<br>",
+      "Median Revenue/booking: ", format(median_revenue, big.mark = ","), " €"
+    )
+  )
+
+# Calculate the maximum number of bookings to calibrate the size of bubbles in the graph
+max_bookings <- max(risk_interactive_data$n_bookings)
+
+# Create an interactive scatter plot with plot_ly
+plot_ly(
+  data = risk_interactive_data, 
+  x = ~avg_lead_time,                                                                       # Show which variables we want to focus
+  y = ~cancellation_rate,
+  size = ~n_bookings,                                                                       # Bubble size proportional to volume of bookings
+  color = ~hotel,                                                                           # Bubble color according to hotel type
+  colors = c("City Hotel" = "#2E5A88", "Resort Hotel" = "#B85C38"),                     # Define colors
+  type = "scatter",                                                                         # Specify the type of graph
+  mode = "markers",                                                                         # Specify that it is only markers and no line
+  marker = list(                                                                            # Configuring Bubbles
+    opacity = 0.7,
+    sizemode = "diameter",
+    sizeref = max_bookings / 50,
+    sizemin = 4,
+    line = list(width = 0.5, color = "white")
+  ),
+  text = ~hover_label,                                                                      # Precise the text to display when hovering over each bubble
+  hovertemplate = paste('%{text}<extra></extra>')
+) |>
+  layout(                                                                                   # Configuration graph layout (title, subtitle, legend, x_axis, y_axis)
+    title = list(
+      text = "Correlation between booking Lead Time and Cancellation Rate</b><br><sub>Bubble size = volume of reservations</sub>",
+      font = list(size = 14)
+    ),
+    xaxis = list(
+      title = list(
+        text = "Average Lead Time (days)",
+        font = list(size = 11)),
+      showgrid = TRUE,
+      gridcolor = "#f0f0f0",
+      tickfont = list(size = 9)
+    ),
+    yaxis = list(
+      title = list(
+        text = "Cancellation Rate (%)",
+        font = list(size = 11)),
+      showgrid = TRUE,
+      gridcolor = "#f0f0f0",
+      ticksuffix = "%",
+      tickfont = list(size = 9)
+    ),
+    legend = list(
+      title = list(
+        text = "<b>Hotel Type</b>",
+        font = list(size = 9)),
+      font = list(size = 9),
+      orientation = "h",
+      x = 0.5,
+      xanchor = 'center',
+      y = -0.15
+    ),
+    hovermode = "closest",
+    hoverlabel = list(
+      bgcolor = "white",
+      font = list(size = 10, color = "black"),
+      bordercolor = "gray"
+    ),
+    plot_bgcolor = "#fafafa",                                              # Precise the background color 
+    paper_bgcolor = "white"
+  )
+
+# Scatter Plot details : 
+#   each marker represents a lead time category
+#   the size of each marker indicates the booking volume in the category concerned
+#   the marker position in the x_axis and y_axis shows the relation between Lead Time and Cancellation Rate
+#   the coulor of marker shows the hotel type
+```
+
+Like it was illustrated by the @fig-lead-correlation , the scatter plot reveals a **clear positive relationship** between lead time and cancellation risk for both hotel types. Cancellation rates escalate progressively from approximately **3-5% for same-day bookings** to **25-30% for reservations made >6 months in advance**, confirming that booking horizon is a meaningful risk predictor.
+
+**City Hotels** (represented by blue bubbles) dominate booking volume with clusters ranging from 1,500-2,400 bookings per lead time category. This demonstrates **stable demand throughout the year** for all booking windows. Their cancellation rates climb gradually from 3% (same-day) to approximately 29% (>6 months), showing moderate sensitivity to lead time.
+
+**Resort hotels** (orange bubbles) have lower overall volumes (150 to 550 bookings per category) but show **higher cancellation volatility** in the long term, reaching 42% for bookings more than 6 months in advance. This suggests that leisure travellers are more uncertain and flexible when planning well in advance.
+
+The **dense cluster in the bottom-left quadrant** confirms that last-minute bookings represent substantial volume with minimal risk for both hotel types. Conversely, the dispersed upper-right region indicates that long lead times concentrate high-risk bookings
+
+### Risk Segmentation
+
+To translate statistical findings into actionable business categories, we segment bookings by lead time and calculate relative risk ratios. Using a baseline less or equal at 7 days (which represented the industry-standard low-risk threshold), we compute how much riskier each lead time category is compared to this reference.
+```{r}
+# Create meaningful risk segments
+# Here, we also used the variable created in 'data cleaning' section ('lead_time_category')
+risk_analysis <- hotel_bookings_cleaned |>
+  #First, we calculate metrics for each segment
+  summarise(
+    n_bookings = n(),                                                                   # Total number of bookings
+    n_canceled = sum(is_canceled),                                                      # Total number of cancellations
+    cancellation_rate = round(mean(is_canceled) * 100, 1),                              # Cancellation Rate (in %)
+    avg_lead_days = round(mean(lead_time), 0),                                          # Calculate the mean Lead Time in each risk segment
+    median_revenue = median(total_revenue, na.rm = TRUE),                               # Calculate the median revenue 
+    total_lost_revenue = sum(ifelse(is_canceled, total_revenue, 0), na.rm = TRUE),      # Total amount lost (in €)
+    .by = c(lead_time_category, hotel)
+  ) |>
+  arrange(lead_time_category, hotel)
+
+# Calculate relative risk
+# First, we need to choose a baseline (≤ 1 week) : reference value in the hotel industry (generally, someone who books less than 7 days before arrival is less likely to cancel)
+baseline_rates <- risk_analysis |>
+  filter(lead_time_category == "1 week or less") |>                                            
+  select(hotel, baseline_rate = cancellation_rate)
+
+# Second, calculate the relative risk (compared to the previously defined baseline)
+risk_assessment <- risk_analysis |>
+  left_join(baseline_rates, by = "hotel") |>                                           # Join the baseline at each rows of the analysis 
+  mutate(
+    relative_risk = round(cancellation_rate / baseline_rate, 2),                       # Calculate the relative risk of each segment
+    risk_level = case_when(                                                            # Define the different levels of risk
+      relative_risk < 1.2 ~ "Baseline",                                                # Risk close to normal
+      relative_risk < 2.0 ~ "Elevated",                                                # Slightly elevated risk
+      relative_risk < 3.0 ~ "High",                                                    # Elevated risk
+      TRUE ~ "Very High"                                                               # Critical risk
+    ),
+    risk_level = factor(
+      risk_level,
+      levels = c("Baseline", "Elevated", "High", "Very High"),
+      ordered = TRUE
+    )
+  )
+
+# Display the risk assessment table
+risk_assessment |>
+  select(hotel, lead_time_category, n_bookings, cancellation_rate, relative_risk, risk_level) |>
+  knitr::kable(
+    col.names = c("Hotel", "Booking Window", "Bookings", "Cancel %", "Relative Risk", "Risk Level"),
+    caption = "Cancellation Risk by Lead Time Segment"
+  )
+```
+
+Risk segmentation confirms that the booking **lead time is a universal indicator**, with nuances specific to each type of hotel. For **city hotels**, the risk remains minimal for same-day bookings (3%) and up to 7 days (5.1%), then increases significantly between 1 and 4 weeks (20.5%, or 4 times the base risk). For **resort hotels**, vulnerability appears earlier (3.3% on the same day) and increases more steadily across categories. Both types of hotels reach a critical risk level (> 25% cancellations) for booking periods longer than 6 months (city hotels: 28.7%, 5.6 times the risk; resort hotels: 42.1%, 17.5 times the risk). The **first seven days represent a safety zone** with more than 6% cancellations, which validates flexible cancellation policies for short-term bookings while justifying strict deposits for advance bookings.
+
+### Quantifying Financial Impact of Cancellations
+
+After proving that lead time predicts cancellations, we now measure exactly how much risk increases at each booking window. We analyze six time periods (from same-day to more than 6 months advance) for both hotel types to identify which segments need strict bookings policies and which can remain flexible. Next, we calculate the total revenue lost due to cancellations during the 20-month study period. This allow us to accurately quantify the revenue losses for hotels. 
+```{r}
+# Visualize risk progression
+cat("\nCANCELLATION RISK PROGRESSION\n")
+cat(strrep("=",70), "\n")
+
+for(h in c("City Hotel", "Resort Hotel")) {
+  hotel_risk <- filter(risk_assessment, hotel == h) |> arrange(lead_time_category)
+  
+  cat(h, ":\n")
+  for(i in 1:nrow(hotel_risk)) {
+    row <- hotel_risk[i, ]
+    cat(sprintf("  %-15s: %5.1f%% cancellation (%sx baseline risk)\n",
+                row$lead_time_category, row$cancellation_rate, row$relative_risk))
+  }
+  cat("\n")
+}
+
+# Calculate financial impact (the amount lost in €)
+total_losses <- sum(risk_assessment$total_lost_revenue, na.rm = TRUE)
+high_risk_losses <- risk_assessment |>
+  filter(lead_time_category %in% c("3-6 months", ">6 months")) |>                        # Filter losses for bookings windows longer than 3 months
+  summarise(losses = sum(total_lost_revenue)) |>
+  pull(losses)
+
+cat("FINANCIAL IMPACT\n")
+cat(strrep("-",65), "\n")
+cat("Total revenue lost to cancellations:", format(round(total_losses, 0), big.mark = ","), "€\n")
+cat("From high-risk bookings (> 3 months) :", format(round(high_risk_losses, 0), big.mark = ","), "€", sprintf(" (%.1f%%)\n", high_risk_losses/total_losses*100))
+```
+
+The data shows a clear **breaking point at 7 days :** bookings within one week have low cancellation rates (2-5%), but risk jumps sharply after that. City Hotels see the fastest increase—from 5.1% to 20.5% within just 1-4 weeks. Resort Hotels start with higher baseline risk even for last-minute bookings (3.3%).
+
+The financial impact is **mainly concentrated** on bookings made more than 3 months in advance. In fact, **64% of total losses** (€18.6 million) come from this period. Resort hotels face extreme long-term risk, with 42% cancellations for bookings made more than 6 months in advance (17 times the baseline risk), compared to 29% for city hotels (6 times the baseline risk).
+
+Therefore, to limit losses, it is recommended that city hotels focus on protecting bookings made 1 to 4 weeks in advance, while resort hotels should exercise stricter control over bookings made well in advance.
+
+### High-Risk & Low-Risk Profiles
+To understand which booking combinations present the highest risk of cancellation, we segment by customer type (transient, transient group, group) and distribution channel (online travel agency, offline travel agency, direct). This allows us to identify profiles that require strict deposit policies and those that can have flexible terms since they are considered reliable.
+```{r}
+# Multi-dimensional risk profiling
+high_risk_profiles <- hotel_bookings_cleaned |>
+  filter(lead_time > 90) |>                              #Focus on high-risk segment (= period '3-6 months' & '> 6 months')
+  mutate(                                                 
+    lead_bucket = case_when(                             #Refine the Lead Time buckets in this segment
+      lead_time <= 180 ~ "91-180 days",
+      lead_time <= 365 ~ "6-12 months",
+      TRUE ~ ">1 year"
+    )
+  ) |>
+  summarise(                                            #Calculate the cancellation_rate by combining several factors
+    n_bookings = n(),
+    cancellations = sum(is_canceled),
+    cancellation_rate = round(mean(is_canceled) * 100, 1),
+    avg_booking_value = round(mean(total_revenue, na.rm = TRUE), 0),
+    potential_loss = sum(ifelse(is_canceled, total_revenue, 0), na.rm = TRUE),
+    .by = c(hotel, customer_type, market_segment, lead_bucket)
+  ) |>
+  filter(n_bookings >= 10) |>                           #Need minimum 10 samples to ensure the reliability of the analysis
+  arrange(desc(cancellation_rate))                      #Order values from the most risky to the least risky
+
+cat("\nTOP 10 HIGHEST-RISK BOOKING PROFILES\n")
+cat(strrep("=",70))
+
+high_risk_profiles |>
+  slice_max(cancellation_rate, n = 10) |>
+  select(hotel, customer_type, market_segment, lead_bucket, n_bookings, cancellation_rate, potential_loss) |>
+  knitr::kable(
+    col.names = c("Hotel", "Customer Type", "Market Segment", "Lead Time", "Bookings", "Cancel %", "Lost Revenue (€)"),
+    format.args = list(big.mark = ","),
+    caption = "Highest-Risk Profiles"
+  )
+
+# Most reliable profiles (low risk)
+low_risk_profiles <- hotel_bookings_cleaned |>
+  mutate(                                              #Focus on low-risk segment (= period 'Same days', '1-4 weeks' and '1-3 months')
+    lead_bucket = case_when(                           #Refine the Lead Time buckets in this segment
+      lead_time <= 30 ~ "≤30 days",
+      lead_time <= 90 ~ "31-90 days",
+      TRUE ~ ">90 days"
+    )
+  ) |>
+  summarise(                                           #Calculate the cancellation_rate by combining several factors
+    n_bookings = n(), 
+    cancellation_rate = round(mean(is_canceled) * 100, 1),
+    protected_revenue = sum(ifelse(!is_canceled, total_revenue, 0), na.rm = TRUE),
+    .by = c(hotel, customer_type, market_segment, lead_bucket)
+  ) |>
+  filter(n_bookings >= 10) |>                          #Need minimum 10 samples to ensure the reliability of the analysis
+  arrange(cancellation_rate)                           #Order values from the least risky to the most risky
+
+cat("\nTOP 10 MOST RELIABLE PROFILES\n")
+cat(strrep("=",70))
+
+low_risk_profiles |>
+  slice_min(cancellation_rate, n = 10) |>
+  select(hotel, customer_type, market_segment, lead_bucket, n_bookings, cancellation_rate, protected_revenue) |>
+  knitr::kable(
+    col.names = c("Hotel", "Customer Type", "Market Segment", "Lead Time", "Bookings", "Cancel %", "Protected Revenue (€)"),
+    format.args = list(big.mark = ","),
+    caption = "Most Reliable Booking Profiles"
+  )
+```
+
+**High-Risk Profiles**
+
+Based on our analysis, we can see that the riskiest bookings combine three factors :
+
+- a long lead time (6 to 12 months),
+
+- bookings made through online agencies (‘online TA’),
+
+- transient customers
+
+These profiles have cancellation rates of 50 to 57%, representing major losses of 2.533.792€ to 5.179.006€. The volume of bookings is also very high (103 to 488 bookings), which explains the scale of the losses. Resort hotels **clearly dominate the top 10** with 6 out of 10 profiles, all involving walk-in customers with long booking lead times. 
+
+**Low-Risk Profiles**
+
+The most reliable profiles (with a 0% cancellation rate) are mostly Transient-Party customers whose bookings are made either in groups or through physical agencies (“Offline TA/TO”) or online agencies (“Online TA”).
+
+This demonstrates that group bookings are consistently more stable than individual (Transient) bookings, regardless of the distribution channel.Offline agency bookings also demonstrate strong reliability (€182K-663K secured revenue), confirming group stability and reliability across channels.
+
+**Key Insights**
+The type of customer takes precedence over the timeframe and distribution channel. Occasional customers with 6-12 months lead time cancel at a rate of 50-57%, while occasional group customers with the same timeframes cancel at a rate of 0%. Online bookings with travel agencies appear in both the highest-risk profiles (57% for occasional customers) and the lowest-risk profiles (0% for occasional group customers), proving that **the channel is not a determining factor, unlike customer segmentation**.
+
+### Visualization - Increased risk of cancellation by lead time category
+
+To enable quick risk assessment, we design a bar chart comparing cancellation rates across booking windows for each hotel type. Green represents baseline risk, orange indicates elevated risk, and red signals high/very high risk levels.
+```{r}
+#| label: fig-risk-escalation
+#| fig-cap: "Cancellation risk multiplies 3-5x for bookings >90 days advance"
+
+# Determine the order of risk levels
+risk_assessment <- risk_assessment |>
+  mutate(
+    risk_level = factor(risk_level, 
+                       levels = c("Baseline", "Elevated", "High", "Very High"))
+  )
+
+# Create bar chart with risk level color coding
+ggplot(risk_assessment,                                        
+       aes(x = lead_time_category,                             # Determine the variables to be displayed in each axis
+           y = cancellation_rate, 
+           fill = risk_level)) +
+  geom_col(width = 0.7) +
+  geom_text(
+    aes(label = paste0(cancellation_rate, "%")),              # Display cancellation rate percentage
+    vjust = -0.3,
+    size = 3.5,
+    fontface = "bold"
+  ) +
+  facet_wrap(~hotel, nrow = 1) +                               # Separate panels for City vs Resort Hotels
+  scale_fill_manual(                                           # Define color scheme for risk levels
+    values = c(
+      "Baseline" = "#27ae60",                               
+      "Elevated" = "#f39c12",                                
+      "High" = "#e67e22",
+      "Very High" = "#e74c3c"
+    ),
+    name = "Risk Level",
+    breaks = c("Baseline", "Elevated", "High", "Very High"),
+    drop = FALSE,
+    limits = c("Baseline", "Elevated", "High", "Very High")
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(scale = 1),                  # Indicate the format of y-axis as percentages
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  labs(
+    title = "Cancellation Risk Escalation by Lead Time Category",
+    subtitle = "Risk progression for deposit policy optimization",
+    x = "Lead Time Category",
+    y = "Cancellation Rate (%)",
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 14, hjust = 0.5),
+    plot.subtitle = element_text(size = 11, color = "gray40", hjust = 0.5),
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.title.x = element_text(size = 11),
+    axis.title.y = element_text(size = 11),
+    legend.position = "top",
+    legend.title = element_text(size = 10, face = "bold"),
+    strip.text = element_text(face = "bold", size = 12),
+    panel.grid.major.x = element_blank()
+  )
+```
+
+The color progression in the @fig-risk-escalation shows when deposit policies should activate. Both hotel types maintain baseline risk (green) only for bookings within 7 days (≤5.1% cancellation), but diverge significantly beyond this threshold.
+
+- City Hotels experience **immediate escalation** at 1-4 weeks (20.5% risk), jumping directly to "Very High" risk. The progression remains steep but stabilizes around 28.7% for the longest lead times.
+
+- Resort Hotels display a different pattern. An **elevated risk emerges early** (3.3% same-day), then escalates more dramatically, reaching 42.1% for bookings made over 6 months ahead. Thus, resort hotal triple the City Hotel risk multiplier at the same window.
+
+The chart reveals that cancellation risk is multiplied by 3 at 5 for bookings made more than three months in advance. This justifies deposit requirements that are staggered according to lead time. This translates into flexible booking conditions for short-term bookings, moderate deposits (30%) for bookings made 1 to 3 months in advance, and strict deposits (50%) for bookings made more than 90 days in advance. This deposit policy will thus help hotels reduce their risks.
+
+To complement the static gt() table analysis and enable dynamic exploration of risk patterns, we create an interactive DT table that allows stakeholders to **filter, sort, and examine** booking risk metrics across different lead time categories and hotel types. This interactive interface facilitates rapid identification of high-risk segments requiring targeted deposit policies while enabling detailed comparison of cancellation rates, booking volumes, and revenue impacts.
+
+The table displays the complete `risk_assessment` dataset, which segments bookings into six lead time categories (from same-day to >6 months advance) and calculates key risk metrics including cancellation rates, relative risk multipliers, booking volumes, and lost revenue. Interactive filtering enables users to isolate specific hotel types or risk levels, while sortable columns allow ranking by any metric—particularly useful for prioritizing intervention strategies based on financial impact or cancellation probability.
+
+### Risk Analysis Table
+
+To **analyse booking trends**, we create an interactive table showing booking volumes, cancellation rates and the impact on revenue for all periods. In this table, colour-coded cells (from green to red) highlight high-risk segments that require immediate attention. Dark red indicates areas where deposits would have the greatest impact.
+```{r}
+#| label: tbl-risk-analysis
+#| tbl-cap: "Risk Analysis by Lead Time Category and Hotel Type"
+
+
+# Create a table with key metrics by lead time category and hotel type
+summary_gt_data <- hotel_bookings_cleaned |>
+  summarise(
+    total_bookings = n(),
+    confirmed = sum(!is_canceled),
+    canceled = sum(is_canceled),
+    cancellation_rate = mean(is_canceled) * 100,
+    avg_lead_time = mean(lead_time),
+    median_lead_time = median(lead_time),
+    confirmed_revenue = sum(if_else(!is_canceled, total_revenue, 0), na.rm = TRUE),
+    lost_revenue = sum(ifelse(is_canceled, total_revenue, 0), na.rm = TRUE),
+    avg_adr = mean(average_daily_rate, na.rm = TRUE),
+    .by = c(hotel, lead_time_category)
+  ) |>
+  mutate(
+    total_revenue = confirmed_revenue + lost_revenue,
+    revenue_at_risk_pct = (lost_revenue / (total_revenue + lost_revenue)) * 100
+  ) |>
+  arrange(hotel, lead_time_category)
+
+# Create the GT Table 
+summary_gt_data |>
+  gt(groupname_col = "hotel") |>
+  tab_header(
+    title = md("**Risk Analysis by Booking Window**"),
+    subtitle = "Data from January 2016 through August 2017"
+  ) |>
+  cols_label(                                               # Create all columns labels
+    lead_time_category = "Booking Window",
+    total_bookings = "Total Bookings",
+    confirmed = "Confirmed",
+    canceled = "Cancelled",
+    cancellation_rate = "Cancellation Rate (%)",
+    avg_lead_time = "Average Lead Time",
+    median_lead_time = "Median Lead Time",
+    confirmed_revenue = "Confirmed Revenue",
+    lost_revenue = "Lost Revenue",
+    avg_adr = "Average ADR",
+    revenue_at_risk_pct = "Revenue at Risk %"
+  ) |>
+  fmt_number(
+    columns = c(total_bookings, confirmed, canceled),
+    decimals = 0,
+    use_seps = TRUE
+  ) |>
+  fmt_number(
+    columns = c(avg_lead_time, median_lead_time),
+    decimals = 0,
+    pattern = "{x} jours"
+  ) |>
+  fmt_currency(
+    columns = c(confirmed_revenue, lost_revenue, avg_adr),
+    currency = "EUR",
+    decimals = 0
+  ) |>
+  fmt_percent(
+    columns = c(cancellation_rate, revenue_at_risk_pct),
+    decimals = 1,
+    scale_values = FALSE
+  ) |>
+  data_color(
+    columns = cancellation_rate,
+    method = "numeric",
+    palette = c("#27ae60", "#f39c12", "#e74c3c"),
+    domain = c(0, 50)
+  ) |>
+  data_color(
+    columns = revenue_at_risk_pct,
+    method = "numeric",
+    palette = c("white", "#e74c3c"),
+    domain = c(0, 60)
+  ) |>
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_row_groups()
+  ) |>
+  tab_style(
+    style = cell_fill(color = "#f8f9fa"),
+    locations = cells_body(rows = seq(2, nrow(summary_gt_data), 2))
+  ) |>
+  tab_options(
+    table.font.size = px(12),
+    heading.title.font.size = px(16),
+    heading.subtitle.font.size = px(13),
+    row_group.font.weight = "bold",
+    table.border.top.style = "solid",
+    table.border.bottom.style = "solid",
+    column_labels.font.weight = "bold",
+    column_labels.background.color = "#2E5A88"
+  )
+```
+
+::: {.callout-important}
+## Key Takeaways from the Risk Analysis Table
+This risk analysis reveals a clear pattern : **the longer French customers book in advance, the higher the cancellation risk and financial impact.**
+
+For **low-risk reservations (0 to 7 days in advance)**:
+
+- Cancellation rates remain below 5% for both types of hotels
+
+- These reservations are the most reliable
+
+- The risk of revenue loss is minimal (0.5 to 1.6%)
+
+For **medium-risk reservations (1 to 4 weeks in advance)**: 
+
+- City hotels are seeing a sharp increase in cancellations, reaching 20.5%
+
+- Resort hotels remain stable at 8.8%.
+
+- At-risk revenue climbs to 20.6% for city hotels
+
+For **high-risk reservations (> 90 days in advance)** :
+
+- Cancellation rates reach 26 to 29% for both types of hotels
+
+- City hotels face a risk of revenue loss of 22 to 28%
+
+- Resort hotels reach a critical revenue loss risk of 40% for reservations more than 6 months in advance
+
+Moreover, the column "Revenu at Risk (%)" (highlighted in red) shows where hotels are losing money. We can see that the color gradient shifts from grey(normal) to red (danger) as the time frame increases. This visual pattern confirms that advance bookings require protective measures such as deposits or stricter cancellation policies to offset the financial risk.
+:::
+
+
+## Interactive Risk Analysis by Lead Time Category
+
+To complement the static gt() summary, we build an interactive DT table for dynamic exploration of booking risk metrics. Users can filter, sort, and compare cancellation rates, booking volumes, and revenue impacts across lead time categories and hotel types. This interface quickly highlights high-risk segments where targeted deposit policies can reduce financial exposure.
+```{r}
+#Create an interactive DT table for risk assessment
+risk_assessment |>
+  DT::datatable(
+    caption = "Interactive Risk Analysis by Lead Time Category",
+    filter = "top",
+    options = list(
+      pageLength = 12,
+      order = list(list(3, 'desc'))  # Filter by cancellation_rate
+    )
+  ) |>
+  DT::formatPercentage('cancellation_rate', 1) |>
+  DT::formatCurrency('total_lost_revenue', currency = "€", digits = 0) 
+```
+
+Interactive filtering exposes clear risk thresholds. Low-risk periods within 7 days, sharp escalation between 1–4 weeks (especially for City Hotels), and critical long-horizon risk beyond 90 days. These patterns justify a tiered deposit strategy—flexible short-term policies, moderate mid-term deposits, and stricter rules for long-term bookings where cancellation losses concentrate.
+
+### Visualization - Lead Time Distribution by Cancellation Status
+
+To compare booking behavior between cancelled and confirmed reservations, we create side-by-side boxplots showing lead time distributions by cancellation status for each hotel type. Boxplots show the full distribution of these variables and reveal whether cancelled bookings consistently have longer lead times.
+```{r}
+# Prepare the data
+boxplot_data <- hotel_bookings_cleaned |>
+  mutate(
+    booking_status = if_else(is_canceled == 1, "Cancelled", "Confirmed"),                    #Create binary booking status from 'is_canceld' (0 = 'Cancelled' ; 1 = 'Confirmed') 
+    booking_status = factor(booking_status, levels = c("Confirmed", "Cancelled"))            #Convert the new variable as factor
+  ) |>
+  filter(lead_time <= 365)                                                                   # Remove extreme outliers 
+
+# Calculate summary statistics
+stats_summary <- boxplot_data |>
+  summarise(
+    median_lead = median(lead_time),
+    mean_lead = mean(lead_time),
+    .by = c(hotel, booking_status)
+  )
+
+# Create the boxplot
+ggplot(boxplot_data, 
+       aes(x = booking_status,                              # Determine each axis variables
+           y = lead_time, 
+           fill = booking_status)) +
+  geom_boxplot(alpha = 0.7) +                               # Create a boxplot
+  stat_summary(                                             # Add mean marker on top of boxplots
+    fun = mean,                                             
+    geom = "point", 
+    shape = 21,  
+    size = 4, 
+    fill = "white", 
+    color = "black" 
+  ) +
+  facet_wrap(~hotel, nrow = 1) +                            # Create different plots (Cancelled & Confirmed) for each hotel type
+  scale_fill_manual(
+    values = c("Confirmed" = "#2E5A88", "Cancelled" = "#B85C38"), # Assign colors to Confirmed and Cancelled values 
+    name = "Booking Status"
+  ) +
+  scale_y_continuous(                                       # Determine the format for x_axis and custom brak every 50 days 
+    labels = scales::label_comma(),
+    breaks = seq(0, 400, 50)
+  ) +
+  labs(                                                     # Add plot labels and title
+    title = "Distribution of Booking Lead Times by Cancellation Status",
+    x = "Booking Status",
+    y = "Lead Time (days)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 14),
+    legend.position = "none",
+    strip.text = element_text(face = "bold", size = 12)
+  )
+```
+
+The boxplot analysis reveals a **consistent pattern** across both hotel types. Cancelled bookings exhibit significantly longer lead times than confirmed reservations.
+
+-  For **city hotels**, the median lead time for cancelled bookings (~90 days) is almost double that of confirmed bookings (~50 days), with the average values (represented by white dots) showing a similar difference (~80 versus ~100 days)
+
+-  **Resort hotels** show an even more pronounced difference. Cancelled bookings have a median lead time of approximately 115 days versus ~35 days for confirmed bookings, with respective averages of approximately 60 and 130 days
+
+- Both types of hotels show **greater variability** (between Q1 and Q3) for cancelled bookings, as indicated by the higher boxes
+
+- The presence of **several outliers** (lead time more than 200 days), particularly for cancelled bookings, suggests that bookings made very far in advance carry a disproportionate risk of cancellation
+
+### Executive Dashboard : Analytics Summary
+
+To bring together findings from both research questions, we combine four key visualizations in one dashboard : seasonal trends (2016), year-over-year growth (2017), lead time correlation, and risk escalation. This layout tells the complete story. Top panels show opportunities, bottom panels show risks.
+```{r}
+#| label: fig-dashboard
+#| fig-cap: "Integrated analytics dashboard combining seasonality and risk patterns"
+
+
+#To do this Executive Dashboard, we have reused the different graph code previously executed
+
+# Graph 1 : Seasonal Trends
+graph1 <- hotel_bookings_2016 |>
+  mutate(arrival_month_name = factor(arrival_month_name, levels = month.name)) |>
+  ggplot(aes(x = arrival_month_name, y = bookings, color = hotel, group = hotel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  scale_color_manual(values = c("City Hotel" = "#2E5A88", "Resort Hotel" = "#B85C38")) +
+  scale_y_continuous(labels = scales::label_comma()) +
+  labs(
+    title = "Monthly Booking Trends: City vs Resort (2016 Seasonality)",
+    x = NULL,
+    y = "Bookings"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 11, hjust = 0.5),
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 8),
+    axis.text.y = element_text(size = 8), 
+    legend.position = "bottom",
+    legend.text = element_text(size = 8),
+    legend.title = element_blank(),      
+    legend.key.size = unit(0.4, "cm")
+  )
+
+# Graph 2 : Year-over-Year Growth
+graph2 <- yoy_comparison |>
+  mutate(arrival_month_name = factor(arrival_month_name, levels = month.name[1:8])) |>
+  ggplot(aes(x = arrival_month_name, y = growth_pct, fill = hotel)) +
+  geom_col(position = "dodge", width = 0.6) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray40") +
+  geom_text(
+    aes(label = paste0(growth_pct, "%")),
+    position = position_dodge(width = 01),
+    vjust = -0.5,
+    size = 2.5
+  ) +
+  scale_fill_manual(values = c("City Hotel" = "#2E5A88", "Resort Hotel" = "#B85C38")) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.15))) +
+  labs(
+    title = "Year-over-Year Growth Divergence (Jan-Aug)",
+    x = NULL,
+    y = "Year-over-Year Growth (%)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 11, hjust = 0.5),
+    axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = 8),
+    axis.text.y = element_text(size = 8), 
+    legend.position = "bottom",
+    legend.text = element_text(size = 8),
+    legend.title = element_blank(),      
+    legend.key.size = unit(0.4, "cm")
+  )
+
+# Graph 3 : Lead Time vs Cancellation
+graph3 <- risk_interactive_data |>
+  ggplot(aes(x = avg_lead_time, y = cancellation_rate, color = hotel, size = n_bookings)) +
+  geom_point(alpha = 0.7) +
+  scale_color_manual(values = c("City Hotel" = "#2E5A88", "Resort Hotel" = "#B85C38")) +
+  scale_size_continuous(range = c(3, 12), guide = "none") +
+  scale_y_continuous(labels = scales::label_percent(scale = 1)) +
+  labs(
+    title = "Correlation between Lead Time and Cancellation Rate",
+    x = "Lead Time (days)",
+    y = "Cancel Rate (%)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 11, hjust = 0.5),
+    axis.text.y = element_text(size = 8), 
+    legend.position = "bottom",
+    legend.text = element_text(size = 8),
+    legend.title = element_blank(),      
+    legend.key.size = unit(0.4, "cm")
+  )
+
+# Graph 4 : Risk Segments
+graph4 <- ggplot(risk_assessment,
+                aes(x = lead_time_category,
+                y = cancellation_rate,
+                fill = hotel)) +
+  geom_col(position = "dodge", width = 0.5) +
+  geom_text(
+    aes(label = paste0(cancellation_rate, "%")),
+    position = position_dodge(width = 0.6),
+    vjust = -0.5,
+    size = 3
+  ) +
+  scale_fill_manual(values = c("City Hotel" = "#2E5A88", "Resort Hotel" = "#B85C38")) +
+  labs(
+    title = "Risk Evolution by Booking Window",
+    x = NULL,
+    y = "Cancel Rate (%)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 11, hjust = 0.5),
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 8),
+    axis.text.y = element_text(size = 8), 
+    legend.position = "bottom",
+    legend.text = element_text(size = 8),
+    legend.title = element_blank(),      
+    legend.key.size = unit(0.4, "cm")
+  )
+
+# Combined dashboard layout
+(graph1 + graph2) / (graph3 + graph4) +
+  plot_annotation(
+    title = "French Hotel Booking Analytics (Jan 2016 - Aug 2017)",
+    theme = theme(
+      plot.title = element_text(size = 14, face = "bold", hjust = 0.5),
+    )
+  )
+```
+
+The @fig-dashboard exposes **fundamental differences** in booking behavior between hotel types. The top-left panel shows City Hotels maintaining stable year-round demand (400 at 500 bookings monthly) while Resort Hotels exhibit pronounced seasonality, with summer peaks (between July and August) reaching 2 to 3 times their winter baseline. The top-right year-over-year comparison reveals **divergent recovery trajectories**. Resort Hotels surge dramatically in April (+74.9%) while City Hotels show modest, unstable growth with multiple months of decline (February = -12.2%, April = -2.2%).
+
+The correlation table at the bottom left visually illustrates the relationship between lead time and cancellations, confirming that advance **bookings carry a higher risk of cancellation for both types of establishments**. The risk escalation graph at the bottom right demonstrates this trend. Cancellation rates range from 3% to 5% (same day) to 21% to 42% (for bookings made more than 6 months in advance), with resort hotels experiencing a sharper increase (42.1% compared to 28.7% for city hotels).
+
+This integrated information justifies **specific strategies for each type of hotel**. On the one hand, resort hotels should apply dynamic pricing in the fourth quarter while implementing strict deposit policies for advance bookings (50% for bookings more than 90 days in advance). On the other hand, given their lower but more stable risk profile, city hotels should focus on consistent occupancy management throughout the year and moderate deposit requirements.
+
+
+::: {.callout-important}
+### Answer to Research Question 2
+
+**Is a longer booking lead time a reliable predictor of cancellations among French customers ?**
+
+The analysis of 9,067 French bookings confirms that lead time is a statistically significant cancellation predictor, but its effectiveness depends critically on customer segmentation. Statistical validation, risk progression analysis, and financial impact assessment reveal nuanced patterns requiring differentiated strategies depending on hotel type.
+
+**Statistical Evidence :**
+
+Lead time shows a moderate positive correlation with cancellation probability (overall r = 0.132, p < 0.001), varying by hotel type. Resort Hotels exhibit stronger correlation (r = 0.307) than City Hotels (r = 0.103), indicating leisure travelers are 3× more sensitive to advance booking timing. Hypothesis testing confirms cancelled bookings have significantly longer mean lead times (103.9 days vs. 78.8 days and p-value < 0.001). Finally, chi-square analysis shows that lead time categories can reliably predict cancellation status.
+
+**Risk Acceleration Patterns :**
+
+Both types of hotels present a baseline risk for bookings made less than 7 days in advance (3–5% cancellations), but diverge significantly beyond this threshold. City hotels experience an immediate increase between 1 and 4 weeks (20.5%, or 4.0 times the base risk), which stabilises at around 21 to 29% for longer periods. Resort hotels show a stronger acceleration, reaching 42.1% for bookings made more than 6 months in advance, which is three times higher than the risk for city hotels for equivalent time frames. This model confirms that the risk of cancellation is multiplied by 3 to 5 for bookings made more than 3 months in advance.
+
+**Critical Nuance :**
+This analysis has therefore shown us that **the type of customer is more important than the booking period**. The riskiest profiles combine a long booking period (6 to 12 months) with walk-in customers (individuals) and online travel agencies. The latter have cancellation rates of 50 to 57%. Conversely, transient customers (groups) have a 0% cancellation rate, regardless of lead time or channel, protecting £1.2 million per profile. This demonstrates that customer segmentation, not lead time alone, determines reliability. As for distribution channels, they prove to be irrelevant. Online bookings appear in both the riskiest profiles (57% for individuals) and the least risky (0% for groups).
+
+
+In conclusion, we can say that **a longer cancellation period does indeed allow for more reliable predictions of cancellations** among French customers, but only when combined with segmentation by customer type.  To limit risks, city hotels should implement progressive deposits starting at 30 days,  while resort hotels need stricter thresholds . In addition, group bookings could have flexible terms for all deadlines, given their proven reliability in terms of cancellations (0%). This customer-centric approach could limit annual revenue losses while preserving the competitive advantage of low-risk short-term bookings.
+:::
+
+# Conclusion
+
+This analysis examined French hotel booking behavior during the period from January 2016 through August 2017. Two complementary research questions structured the investigation : identifying seasonal demand patterns across hotel types, and assessing lead time as a cancellation risk predictor.
+
+
+## Summary of Research Questions
+
+### RQ1
+
+The analysis confirmed fundamental seasonal differences between city and resort hotels. City hotels maintained stable year-round demand (with a coefficient of variation of `r city_cv`% and an average of `r city_avg` bookings/month), while resort hotels exhibited extreme Q4 concentration (`r resort_q4`% of annnual bookings), contradicting traditional summer peak assumptions. The 2017 recovery analysis revealed divergent trajectories. Resort Hotels achieved `r round(filter(overall_growth, hotel == "Resort Hotel", arrival_year == 2017)$bookings_growth, 1)`% booking growth with strong pricing power, while City Hotels posted modest volume gains (`r round(filter(overall_growth, hotel == "City Hotel", arrival_year == 2017)$bookings_growth, 1)`%) but suffered revenue decline due to margin compression.
+
+### RQ2
+The booking lead time proved to be a statistically significant predictor, but its effectiveness depends heavily on customer segmentation. Resort hotels demonstrated three times greater sensitivity to booking time (r = `r round(resort_cor, 3)`) than city hotels (r = `r round(city_cor, 3)`), with cancellation rates ranging from `r min(risk_assessment$cancellation_rate)`% (for bookings made less than 7 days in advance) to `r max(risk_assessment$cancellation_rate)`% (for bookings made 6 months in advance). However, analysis of several factors revealed that the type of customer was the decisive factor. Walk-in customers (individuals) cancel `r min(high_risk_profiles$cancellation_rate)`-`r max(high_risk_profiles$cancellation_rate)`% of long-term bookings, while group customers maintain a `r min(low_risk_profiles$cancellation_rate)`% cancellation rate, regardless of booking timeframe or distribution channel.
+
+## Integrated Strategic Insights
+The two research questions revealed crucial business implications that are not apparent when examining each dimension separately. 
+
+First, resort hotels face increased risk. This is because the seasonal concentration in the fourth quarter (`r resort_q4`% of bookings) coincides with the period when the risk of cancellation is highest. The analysis shows that fall arrivals booked 6 to 12 months in advance have a `r filter(risk_assessment, hotel == "Resort Hotel", lead_time_category == ">6 months")$cancellation_rate`% probability of cancellation, representing a revenue loss of 5.200.000€. To solve this problem, resort hotels need to implement deposit policies for fourth-quarter arrivals booked more than 90 days in advance. This will protect the revenue period that accounts for nearly half of their annual performance.
+
+Next, the analysis highlighted the competitive advantage enjoyed by city hotels thanks to their stability. Indeed, stable demand throughout the year (coefficient of variation = `r city_cv`%) and low sensitivity to deadlines (r = `r round(city_cor, 3)`) enable city hotels to be competitive in terms of flexibility. Reservations are concentrated in shorter periods with cancellation rates of `r filter(risk_assessment, hotel == "City Hotel", lead_time_category == "Same day")$cancellation_rate`-`r filter(risk_assessment, hotel == "City Hotel", lead_time_category == "1 week or less")$cancellation_rate`%, which allows them to differentiate themselves through superior service quality and flexible conditions that attract last-minute business travelers. As a result, urban hotels are able to maintain part of their margin and thus a certain level of profitability.
+
+## Recommendations
+
+Based on our detailed analysis, we can therefore make actionable recommendations for each type of hotel.
+
+**For Resort Hotels**
+
+- **Implement Tiered Deposit Policies :** to maintain competitive positioning, if the reservation is made less than 30 days in advance, the hotel will request a 0% deposit. If the reservation is made between 31 and 90 days in advance, a 30% deposit will be requested. If the reservation is made more than 90 days in advance, 50% of the reservation amount will be requested as a guarantee (adding the non-refundable condition)
+
+- **Optimise fourth quarter revenue :** this can be achieved through dynamic pricing. Prices will be increased by 15 to 20% between October and December, depending on pricing power. Resort Hotels will then need to redirect their marketing budgets towards autumn campaigns targeting the `r resort_q4`% seasonal concentration
+
+- **Stimulate off-season demand :** launch promotional campaigns for the second and third quarters (which currently account for `r 100 - resort_q4 - filter(quarterly_split, hotel == "Resort Hotel", arrival_quarter == "Q1")$quarter_pct`% of bookings) by offering flexible cancellation terms to groups
+
+**For City Hotel**
+
+- **Differentiate yourself beyond price :** for example, by implementing loyalty programmes or corporate partnerships to become the go-to hotel in town. Improving service quality will also help you stand out and encourage customers to choose your hotel
+
+- **Maintain flexible deposit policies :** maintain a booking period of less than 30 days without a deposit to attract business travellers and last-minute bookings (the `r filter(risk_assessment, hotel == "City Hotel", lead_time_category == "1 week or less")$cancellation_rate`% cancellation risk justifies flexibility rather than restrictions)
+
+- **Focus on consistency throughout the year :** optimise staffing and inventory to achieve predictable monthly averages (`r city_avg` bookings) rather than volatile seasonal adjustments
+
+## Limitations and Constraints
+
+Firstly, the period analysis (January 2016 - August 2017) reflects the dynamics of recovery after the crisis, but **does not necessarily reflect normalised long-term behaviour**. The attacks in Paris in 2015 and the incident in Nice in 2016 may have distorted the reference trends, and incomplete data for 2017 (January–August only) prevent the trend from being validated for the whole year. The seasonal lengthening observed between the fourth quarter and the first quarter may reflect temporary crisis-related behaviour rather than a structural change in demand.
+
+Secondly, there is the **geographical constraint**. Filtering exclusively French travellers (`r round((nrow(hotel_bookings_filtered)/119391)*100, 1)`% of the total data) provides information specific to French culture that cannot be generalised internationally. For example, the French school holiday calendar can strongly influence the concentration observed in seaside resorts in the fourth quarter.
+
+The dataset does not take into account **essential contextual factors** such as competitors' pricing strategies, local event calendars (such as festivals), and weather conditions affecting bookings in seaside resorts. These omitted variables may confound the observed relationship between booking lead time and cancellations.
+
+The **data sample consists mainly of city hotels** (85.8% compared to 14.2% for resort hotels). This potentially reduces the statistical power of analyses specific to resort hotels. The small sample size for resort hotels (1,285 observations) increases the variance of quarterly estimates.
+
+## Methodological Reflection
+
+This analysis followed a structured five-stage methodology :
+
+1. dataset selection and exploration, 
+
+2. research question formulation aligned with available data,
+
+3. systematic data cleaning to ensure analytical reliability, 
+
+4. statistical analysis and visualization combining descriptive and inferential methods, 
+
+5. answer research questions and synthesis of findings into actionable recommendations
+
+**Critical Reflection**
+
+The most significant methodological limitation stemmed from incomplete temporal awareness during initial planning. I originally designed a full-year comparative analysis (2016 vs. 2017) but discovered mid-analysis that the dataset terminated on August 31, 2017, requiring methodological pivot to identical 8-month comparisons (January-August). While this adjustment maintained statistical validity, earlier dataset boundary verification would have prevented false assumptions and optimized the analytical timeline. Future analyses will prioritize comprehensive temporal scope assessment during the exploration phase, ensuring research design aligns with actual data availability rather than assumed coverage.
+
+## Suggestions for Future Research
+
+Future research should address four critical extensions to this analysis.
+
+First, developing machine learning models incorporating customer type, lead time, and distribution channel would predict cancellation probability with greater precision than the current univariate correlation.
+
+Second, comparing French booking behavior against other European markets (for example Germany, United Kingdom or Spain) would distinguish France-specific patterns from universal hospitality trends, contextualizing whether observed seasonality represents cultural exceptionalism or broader post-crisis evolution.
+
+Third, testing different deposit amounts and seasonal price increases through controlled experiments would reveal which strategies best prevent cancellations while maintaining customer demand, proving cause-and-effect rather than just observing patterns.
+
+Finally, tracking the same properties between 2018 and 2020 would allow us to assess whether the seasonality of seaside resorts in the fourth and first quarters represents a permanent structural change or a temporary anomaly linked to the crisis.
+
+## Final Analysis
+This analysis demonstrates that standardised strategies do not work in diverse markets. The booking behaviour of French consumers requires hotels to adapt their approach based on two key factors. First, the type of hotel (city or seaside resort), and second, the type of clientele (individuals or groups). The post-crisis recovery period (2016-2017) highlighted fundamental changes in when people book (dominance of tourist resorts in the fourth quarter and first quarter) and in the profile of people who cancel. We saw that customer behaviour matters more than the booking platform.
+
+
+# AI Usage Log
+
+I used Claude.ai and Gemini as a **learning tool** to develop technical skills and improve work quality.
+
+Applications of AI tools :
+
+- Understanding and correcting code errors
+
+- Implementing statistical tests such as chi-square (in both research questions)
+
+- Improving code documentation style
+
+- Learning the structure of data analysis reports
+
+- Improving the clarity of technical writing
+
+- Understanding and assisting in the writing of data in “inline R code to reference key statistics” format in the conclusion
+
+All analyses, interpretations, and conclusions are the result of my original work.
